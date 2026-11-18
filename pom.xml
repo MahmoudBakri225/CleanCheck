@@ -6,21 +6,19 @@
 
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.mycompany</groupId>
+    <groupId>com.cleancheck</groupId>
     <artifactId>cleancheck</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
 
     <properties>
-        <!-- Delivery build: tests omitted from this package. -->
-        <maven.test.skip>true</maven.test.skip>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
         <javafx.version>21.0.8</javafx.version>
         <!-- Default for exec:java (CLI). Override with -Dexec.mainClass=... -->
-        <exec.mainClass>com.mycompany.cleancheck.application.CleanCheck</exec.mainClass>
+        <exec.mainClass>com.cleancheck.application.CleanCheck</exec.mainClass>
         <!-- Entry point used by javafx:run (GUI). -->
-        <gui.mainClass>com.mycompany.cleancheck.ui.CleanCheckGUI</gui.mainClass>
+        <gui.mainClass>com.cleancheck.ui.CleanCheckGUI</gui.mainClass>
     </properties>
 
     <dependencies>
@@ -43,12 +41,6 @@
             <groupId>com.github.javaparser</groupId>
             <artifactId>javaparser-core</artifactId>
             <version>3.28.2</version>
-        </dependency>
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>5.11.4</version>
-            <scope>test</scope>
         </dependency>
     </dependencies>
 
@@ -164,11 +156,6 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.5.2</version>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.15.0</version>
                 <configuration>
@@ -202,7 +189,7 @@
                             <createDependencyReducedPom>false</createDependencyReducedPom>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>com.mycompany.cleancheck.Launcher</mainClass>
+                                    <mainClass>com.cleancheck.Launcher</mainClass>
                                 </transformer>
                                 <!-- sqlite-jdbc registers its driver through META-INF/services -->
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
