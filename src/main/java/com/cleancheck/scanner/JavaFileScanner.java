@@ -60,17 +60,17 @@ public class JavaFileScanner {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-                if (javaFiles.size() >= MAX_JAVA_FILES) {
-                    return FileVisitResult.TERMINATE;
-                }
                 if (!Files.isSymbolicLink(file) && attributes.isRegularFile()
                         && !isExcluded(folder, file) && file.toString().endsWith(".java")) {
                     javaFiles.add(file);
+                    if (javaFiles.size() > MAX_JAVA_FILES) {
+                        return FileVisitResult.TERMINATE;
+                    }
                 }
                 return FileVisitResult.CONTINUE;
             }
         });
-        if (javaFiles.size() >= MAX_JAVA_FILES) {
+        if (javaFiles.size() > MAX_JAVA_FILES) {
             throw new IOException("Project exceeds the maximum of " + MAX_JAVA_FILES
                     + " Java source files. Narrow the folder or use exclude globs in cleancheck.properties.");
         }

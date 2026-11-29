@@ -1,5 +1,9 @@
 package com.cleancheck.fix;
 
+import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.ast.expr.BinaryExpr;
+import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.StringLiteralExpr;
 import com.cleancheck.analysis.JavaSourceMask;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -307,11 +311,25 @@ final class SourceLineFixes {
         }
         String level = m.group(2).equals("err") ? "warning" : "info";
         String argument = m.group(4).trim();
-        String message = argument.isEmpty() ? "\"\"" : "String.valueOf(" + argument + ")";
+        String message = argument.isEmpty() ? "\"\""
+                : isStringExpression(argument) ? argument : "String.valueOf(" + argument + ")";
         // The argument is still evaluated, so nothing the program does changes; only where the text goes.
         lines[index] = m.group(1) + "java.util.logging.Logger.getLogger(" + className
                 + ".class.getName())." + level + "(" + message + ");";
         return join(source, lines);
+    }
+
+    /** A string literal, or a + chain that starts with one, is already a String. */
+    private static boolean isStringExpression(String argument) {
+        try {
+            Expression e = StaticJavaParser.parseExpression(argument);
+            while (e instanceof BinaryExpr binary && binary.getOperator() == BinaryExpr.Operator.PLUS) {
+                e = binary.getLeft();
+            }
+            return e instanceof StringLiteralExpr;
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 
     static boolean hasSideEffectfulConsoleArgument(String line) {
@@ -523,18 +541,24 @@ final class SourceLineFixes {
     }
 
     /**
-     * "int discount = 15;" gives DISCOUNT; anything else gives VALUE_15. The VALUE_ name is used
-     * when the descriptive name already exists in the file.
+     * "int discount = 15;" gives DISCOUNT and "age > 18" gives AGE_THRESHOLD; anything else gives
+     * VALUE_15. The VALUE_ name is also used when the descriptive name already exists in the file.
      */
     private String constantNameFor(String source, String line, int literalStart, String digits) {
         String fallback = "VALUE_" + digits.replace('.', '_');
         Matcher decl = Pattern.compile("^\\s*(?:final\\s+)?(?:int|long|double|float)\\s+([a-z][A-Za-z0-9]{2,})\\s*=\\s*$")
                 .matcher(line.substring(0, literalStart));
+        Matcher comparison = Pattern.compile("(?<![\\w$])([a-z][A-Za-z0-9]{2,})\\s*(?:>=|<=|>|<)\\s*$")
+                .matcher(line.substring(0, literalStart));
+        boolean declared = decl.matches();
+        boolean compared = !declared && comparison.find();
         // Decimals keep the neutral name: PRICE as a double would trip the money-type rule.
-        if (digits.contains(".") || !decl.matches()) {
+        if (digits.contains(".") || !(declared || compared)) {
             return fallback;
         }
-        String snake = decl.group(1).replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(java.util.Locale.ROOT);
+        String name = declared ? decl.group(1) : comparison.group(1);
+        String snake = name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(java.util.Locale.ROOT)
+                + (compared ? "_THRESHOLD" : "");
         boolean taken = Pattern.compile("(?<![\\w$])" + Pattern.quote(snake) + "(?![\\w$])").matcher(source).find();
         return SourceVersion.isIdentifier(snake) && !SourceVersion.isKeyword(snake) && !taken ? snake : fallback;
     }

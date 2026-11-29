@@ -77,6 +77,71 @@ public final class RuleEducation {
                     "Without a package, organization and naming are weaker.",
                     "package com.example.app;"
             );
+            case "Unused Variable" -> note(
+                    "Dead code",
+                    "Variables that are written but never read waste memory and mislead readers.",
+                    "Remove the variable or use its value."
+            );
+            case "Cyclomatic Complexity" -> note(
+                    "Cognitive load",
+                    "High complexity means too many paths through one method — testing every path becomes hard.",
+                    "Break the method into smaller focused methods; aim for complexity ≤ 10."
+            );
+            case "Deep Nesting" -> note(
+                    "Readability",
+                    "Code nested more than 4 levels deep is hard to follow and test.",
+                    "Extract inner blocks into helper methods or use early returns."
+            );
+            case "Generic Catch" -> note(
+                    "Precise error handling",
+                    "Catching Exception or Throwable hides the real failure type and makes debugging harder.",
+                    "Catch the specific exception that the block can actually throw."
+            );
+            case "Unclosed Resource" -> note(
+                    "Resource safety",
+                    "Streams and connections that are not closed in a finally block or try-with-resources can leak.",
+                    "try (InputStream in = new FileInputStream(f)) { … }"
+            );
+            case "Equals HashCode" -> note(
+                    "Object contract",
+                    "Java's HashMap and HashSet rely on equals() and hashCode() being consistent.",
+                    "Override both together: if two objects are equal, they must share the same hash code."
+            );
+            case "Class Length" -> note(
+                    "Single Responsibility",
+                    "Very long classes usually mix many responsibilities into one place.",
+                    "Extract unrelated functionality into separate, focused classes."
+            );
+            case "Duplicate Code" -> note(
+                    "DRY principle",
+                    "Identical code blocks in different places must be fixed in every copy when a bug is found.",
+                    "Extract the shared logic into a reusable method."
+            );
+            case "SOLID SRP" -> note(
+                    "Single Responsibility",
+                    "A class with too many public methods likely handles more than one concern.",
+                    "Move unrelated methods to a dedicated class."
+            );
+            case "SOLID OCP" -> note(
+                    "Open / Closed",
+                    "A large switch statement must be extended every time a new type is added.",
+                    "Use polymorphism or a strategy map instead of a switch."
+            );
+            case "SOLID LSP" -> note(
+                    "Liskov Substitution",
+                    "Subclasses that override methods with incompatible behaviour break callers.",
+                    "Override only when the subclass satisfies the same contract as the parent."
+            );
+            case "SOLID ISP" -> note(
+                    "Interface Segregation",
+                    "Fat interfaces force implementations to provide methods they do not need.",
+                    "Split into smaller, role-specific interfaces."
+            );
+            case "SOLID DIP" -> note(
+                    "Dependency Inversion",
+                    "Direct dependencies on concrete classes make the code hard to test and swap.",
+                    "Depend on interfaces or abstract types; inject the concrete implementation."
+            );
             default -> com.cleancheck.security.SecurityCatalog.info(ruleName)
                     .map(info -> note(info.cwe() + "  \u00B7  " + info.owasp(), info.attack(), info.fix()))
                     .orElse("No learning note for this rule yet.");

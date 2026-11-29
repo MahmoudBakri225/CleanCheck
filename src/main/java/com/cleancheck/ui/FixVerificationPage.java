@@ -12,7 +12,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 /**
- * Explains the safe-fix product story in plain language for demos and the committee.
+ * Explains the safe-fix product story in plain language.
  */
 final class FixVerificationPage {
 
@@ -70,7 +70,7 @@ final class FixVerificationPage {
             {"1", "Backup", "A copy of the file is saved under .cleancheck-backups."},
             {"2", "Apply", "Only the reported rule is rewritten (for example == becomes equals)."},
             {"3", "Re-analyze", "The same rules run again on the project."},
-            {"4", "Compile", "If a JDK is available, javac must still succeed."},
+            {"4", "Compile", "If a JDK is available, the fix must not add a new compile error."},
             {"5", "Keep or roll back", "Fixed if the issue is gone and nothing worse appears. Otherwise the backup is restored."}
         };
         for (int i = 0; i < data.length; i++) {
@@ -107,7 +107,7 @@ final class FixVerificationPage {
     }
 
     private static VBox exampleCard() {
-        Label h = new Label("Live example used in demos");
+        Label h = new Label("Example");
         h.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: -cc-text;");
         Label d = new Label("String Comparison on the test project — same transformation Fix Engine applies.");
         d.setStyle("-fx-font-size: 13px; -fx-text-fill: -cc-muted;");
@@ -169,11 +169,7 @@ final class FixVerificationPage {
 
     private static HBox bottomNotes() {
         VBox a = note("Where you use it", "Issues page → select a finding → Apply Verified Fix.");
-        VBox b = note("What you tell the committee",
-                "We never auto-edit on scan. Fix is explicit, backed up, re-scanned, and reversible.");
-        VBox c = note("Demo tip",
-                "Use System Out or String Comparison on CleanCheck-TestProject — fast and visible.");
-        HBox row = new HBox(12, a, b, c);
+        HBox row = new HBox(12, a);
         for (var n : row.getChildren()) {
             HBox.setHgrow(n, Priority.ALWAYS);
             if (n instanceof Region r) {

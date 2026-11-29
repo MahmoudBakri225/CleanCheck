@@ -165,9 +165,9 @@ public class HtmlReportGenerator {
         int regressionUnchanged
                 = regressionUnchangedIssues;
 
+        // New + unchanged would leave out findings that moved or changed.
         int regressionCurrentIssues
-                = regressionNew
-                + regressionUnchanged;
+                = totalIssues;
 
         int regressionScoreChange
                 = baselineScore != null
@@ -385,14 +385,12 @@ public class HtmlReportGenerator {
                                 <div class="card-title">
                                     Score Change
                                 </div>
-                                <div class="card-value">
                     """);
 
-            html.append(
-                    ReportFormat.formatSignedValue(
-                            finalScore - initialScore
-                    )
-            );
+            int scoreChange = finalScore - initialScore;
+            String changeClass = scoreChange < 0 ? "danger" : (scoreChange > 0 ? "success" : "neutral");
+            html.append("                                <div class=\"card-value ").append(changeClass).append("\">\n");
+            html.append(ReportFormat.formatSignedValue(scoreChange));
 
             html.append("""
                                 </div>

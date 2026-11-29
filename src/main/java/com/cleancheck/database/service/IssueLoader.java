@@ -60,49 +60,17 @@ final class IssueLoader {
 
                 while (resultSet.next()) {
 
-                    IssueData issue =
-                            new IssueData();
+                    String fileName   = resultSet.getString("FileName");
+                    int    lineNumber = resultSet.getInt("LineNumber");
+                    String ruleName   = resultSet.getString("RuleName");
+                    String severity   = resultSet.getString("Severity");
+                    String message    = resultSet.getString("Message");
+                    String suggestion = resultSet.getString("Suggestion");
+                    String fingerprint = IssueMatcher.createFingerprint(fileName, ruleName, message);
 
-                    issue.fileName =
-                            resultSet.getString(
-                                    "FileName"
-                            );
-
-                    issue.lineNumber =
-                            resultSet.getInt(
-                                    "LineNumber"
-                            );
-
-                    issue.ruleName =
-                            resultSet.getString(
-                                    "RuleName"
-                            );
-
-                    issue.severity =
-                            resultSet.getString(
-                                    "Severity"
-                            );
-
-                    issue.message =
-                            resultSet.getString(
-                                    "Message"
-                            );
-
-                    issue.suggestion =
-                            resultSet.getString(
-                                    "Suggestion"
-                            );
-
-                    issue.fingerprint =
-                            IssueMatcher.createFingerprint(
-                                    issue.fileName,
-                                    issue.ruleName,
-                                    issue.message
-                            );
-
-                    issues.add(
-                            issue
-                    );
+                    issues.add(new IssueData(
+                            fileName, lineNumber, ruleName,
+                            severity, message, suggestion, fingerprint));
                 }
             }
 

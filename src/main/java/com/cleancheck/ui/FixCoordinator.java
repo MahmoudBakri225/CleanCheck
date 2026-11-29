@@ -35,15 +35,29 @@ final class FixCoordinator {
         IssuesWorkspace issues();
         void requestAnalysis();
         boolean analysisRunningOrFix();
+        DashboardController dashboard();
+        javafx.scene.layout.Pane rootPane();
     }
 
     private final Host host;
+
+    // ---- multi-level undo history (newest first) ----
+    private final java.util.ArrayDeque<FixSnapshot> fixHistory = new java.util.ArrayDeque<>();
+    private static final int MAX_HISTORY = 10;
+
+    // kept for rollback-button availability checks (always the most-recent entry)
     private Path lastFixBackup;
     private Path lastFixProjectRoot;
     private Path lastFixedSource;
     private String lastFixedFile;
     private String lastFixedRule;
     private int lastFixedLine = -1;
+
+    /** One entry in the undo stack. */
+    private record FixSnapshot(
+            Path backup, Path projectRoot, Path source,
+            String file, String rule, int line) {
+    }
 
     FixCoordinator(Host host) {
         this.host = host;
@@ -63,6 +77,7 @@ final class FixCoordinator {
         lastFixedFile = null;
         lastFixedRule = null;
         lastFixedLine = -1;
+        fixHistory.clear();
     }
 
     void applySelectedFix() {
@@ -101,6 +116,25 @@ final class FixCoordinator {
 
         if (host.analysisRunning() || host.fixRunning()) {
             host.setStatus("Wait for the current project operation to finish.", WARNING);
+            return;
+        }
+
+        // --- Confirmation dialog before touching any source file ---
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+        confirm.setTitle("Apply Auto-Fix");
+        confirm.setHeaderText("Modify source file?");
+        confirm.setContentText(
+                "Rule  : " + issue.getRule() + "\n"
+                + "File  : " + issue.getFile() + "\n"
+                + "Line  : " + issue.getLine() + "\n\n"
+                + "CleanCheck will back up the file, apply the fix,\n"
+                + "re-analyse, and roll back automatically if anything\n"
+                + "gets worse or breaks compilation.\n\n"
+                + "Continue?"
+        );
+        java.util.Optional<javafx.scene.control.ButtonType> answer = confirm.showAndWait();
+        if (answer.isEmpty() || answer.get() != javafx.scene.control.ButtonType.OK) {
+            host.setStatus("Fix cancelled.", MUTED);
             return;
         }
 
@@ -196,6 +230,14 @@ final class FixCoordinator {
             lastFixedFile = fileName;
             lastFixedRule = rule;
             lastFixedLine = issueLine;
+
+            // push to multi-level undo history
+            FixSnapshot snap = new FixSnapshot(fix.backup(),
+                    lastFixProjectRoot, lastFixedSource, fileName, rule, issueLine);
+            fixHistory.addFirst(snap);
+            if (fixHistory.size() > MAX_HISTORY) {
+                fixHistory.removeLast();
+            }
             updateRollbackAvailability();
 
             IssueRow fixedRow = issue.asFixed();
@@ -252,10 +294,43 @@ final class FixCoordinator {
             FixVerificationService.restoreBackup(rollbackPoint, lastFixedSource);
             lastFixBackup = null;
             updateRollbackAvailability();
+
+            // Restore the issue status back to Open so the filter shows it again
+            String rolledBackFile = lastFixedFile;
+            String rolledBackRule = lastFixedRule;
+            int    rolledBackLine = lastFixedLine;
+            host.issues().resolvedIssues.removeIf(row ->
+                    row.getFile().equals(rolledBackFile)
+                    && row.getRule().equals(rolledBackRule)
+                    && row.getLine().equals(String.valueOf(rolledBackLine)));
+            // Find the original row in the full list and flip it back to Open
+            if (host.issues().allIssues != null) {
+                for (IssueRow row : host.issues().allIssues) {
+                    if (row.getFile().equals(rolledBackFile)
+                            && row.getRule().equals(rolledBackRule)
+                            && row.getLine().equals(String.valueOf(rolledBackLine))) {
+                        row.setStatus("Open");
+                        break;
+                    }
+                }
+            }
+            host.issues().applyIssuesFilter();
+            if (host.issues().issuesTable != null) {
+                host.issues().issuesTable.refresh();
+            }
+
+            // Refresh the dashboard counters to reflect the restored Open issue
+            host.dashboard().update(
+                    "",
+                    0,
+                    host.issues().allIssues,
+                    host.rootPane()
+            );
+
             host.issues().verificationLabel.setText(
                     "Verification: Rollback completed. The original source was restored; run Analyze to confirm."
             );
-            host.setStatus("Last fix rolled back successfully.", SUCCESS);
+            host.setStatus("Last fix rolled back. Issue is now Open again.", SUCCESS);
             host.issues().loadCodePreview(lastFixedFile, String.valueOf(Math.max(1, lastFixedLine)));
             try {
                 FixVerificationService.discardBackup(rollbackProject, rollbackPoint);

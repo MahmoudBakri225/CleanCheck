@@ -2,6 +2,7 @@ package com.cleancheck.report;
 
 import com.cleancheck.analysis.Warning;
 import com.cleancheck.analysis.Severity;
+import com.cleancheck.security.SecurityCatalog;
 import java.util.List;
 
 /** Detected-issues table of the HTML report. */
@@ -13,6 +14,10 @@ final class IssuesSection {
     /*
      * =========================================================
      * DETECTED ISSUES
+     * =========================================================
+     * Note: security-specific findings are shown in full detail
+     * inside the Security Review section above, so we skip them
+     * here to avoid printing the same row twice.
      * =========================================================
      */
     static void appendDetectedIssues(
@@ -46,6 +51,10 @@ final class IssuesSection {
                 """);
 
         for (Warning warning : warnings) {
+            // Security findings already appear in the Security Review section above
+            if (SecurityCatalog.isSecurity(warning.getRuleName())) {
+                continue;
+            }
 
             html.append("<tr>");
 

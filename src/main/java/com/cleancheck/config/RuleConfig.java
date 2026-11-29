@@ -81,6 +81,14 @@ public final class RuleConfig {
             }
         }
 
+        // Security rules can also be individually disabled via security.rules.disabled
+        for (String part : properties.getProperty("security.rules.disabled", "").split(",")) {
+            String name = part.trim();
+            if (!name.isEmpty()) {
+                disabled.add(name.toLowerCase(Locale.ROOT));
+            }
+        }
+
         Map<String, Integer> thresholds = new HashMap<>();
         for (String key : CleanCheckConfig.DEFAULT_THRESHOLDS.keySet()) {
             String raw = properties.getProperty(key);

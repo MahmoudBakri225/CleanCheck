@@ -30,12 +30,28 @@ final class FixPrioritiesSection {
             ruleRisk.merge(w.getRuleName(), weight, Integer::sum);
         }
 
+        Map<String, Integer> fileTop = new java.util.HashMap<>();
+        Map<String, Integer> ruleTop = new java.util.HashMap<>();
+        for (Warning w : warnings) {
+            int weight = switch (w.getSeverity()) {
+                case CRITICAL -> 5;
+                case WARNING -> 3;
+                case INFO -> 1;
+            };
+            fileTop.merge(w.getFileName(), weight, Math::max);
+            ruleTop.merge(w.getRuleName(), weight, Math::max);
+        }
+
         List<Map.Entry<String, Integer>> files = new ArrayList<>(fileRisk.entrySet());
-        files.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(Map.Entry::getValue).reversed()
+        files.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(e -> fileTop.get(e.getKey()))
+                .thenComparingInt(Map.Entry::getValue)
+                .reversed()
                 .thenComparing(Map.Entry::getKey));
 
         List<Map.Entry<String, Integer>> rules = new ArrayList<>(ruleRisk.entrySet());
-        rules.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(Map.Entry::getValue).reversed()
+        rules.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(e -> ruleTop.get(e.getKey()))
+                .thenComparingInt(Map.Entry::getValue)
+                .reversed()
                 .thenComparing(Map.Entry::getKey));
 
         html.append("""

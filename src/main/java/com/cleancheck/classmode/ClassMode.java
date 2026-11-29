@@ -1,9 +1,14 @@
 package com.cleancheck.classmode;
 
+import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Warning;
 import com.cleancheck.application.AnalysisResult;
 import com.cleancheck.application.ProjectAnalyzer;
 import com.cleancheck.quality.QualityScore;
+import com.cleancheck.rules.CyclomaticComplexityRule;
+import com.github.javaparser.ast.body.CallableDeclaration;
+import com.github.javaparser.ast.body.ConstructorDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +18,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Scans each direct student-project folder under a class folder
@@ -22,6 +28,12 @@ public final class ClassMode {
 
     private ClassMode() {
     }
+
+    /**
+     * One method's name + its cyclomatic complexity score.
+     * Sorted by complexity descending so the riskiest methods appear first.
+     */
+    public record MethodComplexity(String methodName, int complexity) {}
 
     public static List<ClassReport> analyze(Path classFolder) throws IOException {
         if (!Files.isDirectory(classFolder)) {
@@ -55,6 +67,54 @@ public final class ClassMode {
         reports.sort(Comparator.comparingInt(ClassReport::score).reversed()
                 .thenComparing(ClassReport::student));
         return reports;
+    }
+
+    /**
+     * Returns a map from Java source file path to a list of method complexities,
+     * sorted by complexity descending. Only methods above {@code threshold} are included.
+     * Callers can pass threshold=1 to get every method.
+     */
+    public static Map<String, List<MethodComplexity>> methodComplexityBreakdown(
+            Path projectRoot, int threshold) throws IOException {
+
+        if (!Files.isDirectory(projectRoot)) {
+            throw new IOException("Project folder does not exist: " + projectRoot);
+        }
+
+        Map<String, List<MethodComplexity>> result = new TreeMap<>();
+
+        try (var walk = Files.walk(projectRoot)) {
+            List<Path> javaFiles = walk
+                    .filter(p -> p.toString().endsWith(".java"))
+                    .toList();
+
+            for (Path file : javaFiles) {
+                String source = Files.readString(file);
+                String relative = projectRoot.relativize(file).toString().replace('\\', '/');
+
+                List<MethodComplexity> methods = new ArrayList<>();
+
+                JavaAst.parse(source).ifPresent(cu -> {
+                    List<CallableDeclaration<?>> callables = new ArrayList<>();
+                    callables.addAll(cu.findAll(MethodDeclaration.class));
+                    callables.addAll(cu.findAll(ConstructorDeclaration.class));
+
+                    for (CallableDeclaration<?> callable : callables) {
+                        int cc = CyclomaticComplexityRule.complexity(callable);
+                        if (cc >= threshold) {
+                            methods.add(new MethodComplexity(callable.getNameAsString(), cc));
+                        }
+                    }
+                });
+
+                if (!methods.isEmpty()) {
+                    methods.sort(Comparator.comparingInt(MethodComplexity::complexity).reversed());
+                    result.put(relative, methods);
+                }
+            }
+        }
+
+        return result;
     }
 
     public static Map<String, Integer> commonRules(Path classFolder) throws IOException {

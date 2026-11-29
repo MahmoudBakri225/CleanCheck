@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /**
  * Single source of truth for project analysis.
@@ -41,6 +42,15 @@ public final class ProjectAnalyzer {
     }
 
     public AnalysisResult analyze(Path projectRoot) throws IOException {
+        return analyze(projectRoot, null);
+    }
+
+    /**
+     * Analyses the project and reports progress via the optional callback.
+     * The callback receives (currentFileIndex/totalFiles, fileName) on each step.
+     * Passing {@code null} skips progress reporting entirely.
+     */
+    public AnalysisResult analyze(Path projectRoot, BiConsumer<String, Double> onProgress) throws IOException {
         if (projectRoot == null) {
             throw new IOException("Project path is required.");
         }
@@ -54,14 +64,32 @@ public final class ProjectAnalyzer {
         Map<String, String> sources = new LinkedHashMap<>();
         long totalSourceLines = 0;
 
+        int total = files.size();
+        int current = 0;
+
         for (Path file : files) {
+            current++;
             String relative = SourceDiscovery.relativeName(root, file);
+
+            if (onProgress != null) {
+                double pct = total == 0 ? 1.0 : (double) current / total;
+                onProgress.accept("Analysing " + relative + "  (" + current + " / " + total + ")", pct);
+            }
+
             String source = discovery.read(file);
             sources.put(relative, source);
             totalSourceLines = Math.min(Integer.MAX_VALUE, totalSourceLines + source.lines().count());
             warnings.addAll(engine.analyze(relative, source));
         }
+
+        if (onProgress != null && !files.isEmpty()) {
+            onProgress.accept("Running project-wide rules…", 0.95);
+        }
         warnings.addAll(engine.analyzeProject(sources));
+
+        if (onProgress != null) {
+            onProgress.accept("Done.", 1.0);
+        }
 
         return new AnalysisResult(root, files, warnings, (int) totalSourceLines);
     }

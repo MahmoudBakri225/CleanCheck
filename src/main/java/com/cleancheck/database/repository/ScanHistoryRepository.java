@@ -23,7 +23,7 @@ public class ScanHistoryRepository {
         String sql = """
                 SELECT
                     ScanId,
-                    ScanDate,
+                    datetime(ScanDate, 'localtime') AS ScanDate,
                     QualityScore,
                     TotalIssues,
                     CriticalCount,
@@ -188,7 +188,7 @@ public class ScanHistoryRepository {
         String sql = """
                 SELECT
                     ScanId,
-                    ScanDate,
+                    datetime(ScanDate, 'localtime') AS ScanDate,
                     QualityScore,
                     TotalIssues
                 FROM Scan

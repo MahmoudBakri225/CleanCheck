@@ -10,7 +10,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
-
 /** Builds a detailed HTML report for class mode. */
 public final class ClassHtmlReportExporter {
 
@@ -21,6 +20,19 @@ public final class ClassHtmlReportExporter {
             Path output,
             List<ClassReport> reports,
             Map<String, Integer> commonRules
+    ) throws IOException {
+        return export(output, reports, commonRules, Map.of());
+    }
+
+    /**
+     * Full export with an optional per-file method complexity section.
+     * Pass an empty map to skip the complexity breakdown.
+     */
+    public static Path export(
+            Path output,
+            List<ClassReport> reports,
+            Map<String, Integer> commonRules,
+            Map<String, List<ClassMode.MethodComplexity>> complexityMap
     ) throws IOException {
         LocalDateTime generatedAt = LocalDateTime.now();
         String generatedLabel = generatedAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
@@ -95,6 +107,34 @@ public final class ClassHtmlReportExporter {
                         .append(escape(w.getMessage())).append("</td><td>")
                         .append(escape(w.getSuggestion())).append("</td></tr>");
             }
+            html.append("</table></div>");
+        }
+
+        // --- Method Complexity Breakdown (optional) ---
+        if (!complexityMap.isEmpty()) {
+            html.append("<div class='card'><h2 style='margin-top:0'>Method Complexity Breakdown</h2>")
+                    .append("<p class='sub' style='margin-top:-12px'>Cyclomatic complexity per method — higher means more branching and harder to test.</p>")
+                    .append("<table><tr><th>File</th><th>Method</th><th>Complexity</th><th>Risk</th></tr>");
+            complexityMap.forEach((file, methods) ->
+                    methods.forEach(m -> {
+                        String risk;
+                        String color;
+                        if (m.complexity() >= 15) {
+                            risk = "Very High"; color = "#dc2626";
+                        } else if (m.complexity() >= 10) {
+                            risk = "High";      color = "#ea580c";
+                        } else if (m.complexity() >= 5) {
+                            risk = "Medium";    color = "#ca8a04";
+                        } else {
+                            risk = "Low";       color = "#16a34a";
+                        }
+                        html.append("<tr><td>").append(escape(file))
+                                .append("</td><td>").append(escape(m.methodName()))
+                                .append("</td><td><strong>").append(m.complexity())
+                                .append("</strong></td><td style='color:").append(color)
+                                .append(";font-weight:700'>").append(risk)
+                                .append("</td></tr>");
+                    }));
             html.append("</table></div>");
         }
 

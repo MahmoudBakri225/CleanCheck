@@ -1,534 +1,793 @@
-# CleanCheck — Java Code Quality Analyzer
+<p align="center">
+  <img src="docs/images/cleancheck-logo.png" alt="CleanCheck logo" width="72">
+</p>
 
-> A local Java code analyzer that helps you find quality issues, understand security risks, apply supported fixes, and track code quality over time.
+# CleanCheck — Java Static Code Analyzer
 
-Java code can compile and run without errors and still be difficult to maintain. Empty methods, unclear structure, risky exception handling, and unsafe coding patterns may not stop the compiler, but they can make a project harder to understand and review.
+![Java](https://img.shields.io/badge/Java-21%2B-ea580c?style=flat-square)
+![Rules](https://img.shields.io/badge/Rules-38-0f766e?style=flat-square)
+![License](https://img.shields.io/badge/License-Academic%20%2F%20DEPI-64748b?style=flat-square)
 
-**CleanCheck** analyzes Java source code without executing the project. It reports findings with their file, line, severity, explanation, and suggested next step. For selected findings, it can apply a controlled fix, analyze the project again, and keep or roll back the change based on verification.
+> **Version:** 1.0.0 · **Java:** 21 (LTS) · **License:** Academic / DEPI  
+> **Track:** Software Quality Assurance — Digital Egypt Pioneers Initiative (DEPI)  
+> **Supervisor:** Dr. Mina S. Younan
 
-**Analyze → Understand → Fix safely → Verify → Track**
+CleanCheck is an **offline-first Java code review application** with a JavaFX desktop interface, command-line and CI modes, and an optional localhost web dashboard. It parses Java source into syntax trees, applies deterministic quality and security checks, explains findings, and stores scan history in a local SQLite database. It is designed to help students and small teams understand what to fix and track whether the code improves. A regular scan only reads source files; a supported fix changes a file only after the user explicitly applies it in the GUI and the verification workflow accepts it.
 
----
-
-## ✨ Features
-
-- **Static analysis** — inspects Java source without running the analyzed project
-- **38 analysis rules** — quality, educational SOLID checks, security patterns, and duplicate code
-- **Severity levels** — `INFO`, `WARNING`, and `CRITICAL`
-- **Detailed findings** — file, line, rule, severity, message, and suggested action
-- **Quality score** — a 0–100 summary used to help prioritize work
-- **Verified fixes** — backups, re-analysis, optional compilation checks, and rollback
-- **Security Review** — preliminary findings mapped to CWE and OWASP Top 10 categories
-- **Project metrics** — identify files and rules with the largest concentration of findings
-- **Class Mode** — review and rank student projects for educational use
-- **Regression tracking** — compare scans and identify new, resolved, or changed findings
-- **Quality history** — store scan history locally
-- **Report exports** — HTML, JSON, SARIF, and CSV
-- **Command-line and CI modes** — scan a project and optionally enforce a quality gate
-- **JavaFX desktop app** — 13 pages for analysis, findings, history, and configuration guidance
-- **Local by default** — source code and scan history remain on the selected machine
+CleanCheck is **not an AI model, a database-backed application analyzer, or a replacement for a full security audit**. It does not need a cloud account and does not send project source to an AI service. Its 38 built-in registered rules consist of 27 per-file quality rules, 10 security rules, and one project-wide duplicate-code rule. Parse errors are surfaced as a diagnostic too, but are not part of that 38-rule registry.
 
 ---
 
-## 🖥️ The CleanCheck Tool
+## Table of Contents
 
-CleanCheck brings project selection, analysis, issue explanations, security findings, metrics, and fix verification into one desktop application.
+- [Screenshots](#screenshots)
+- [What CleanCheck Is](#what-cleancheck-is)
+- [How It Differs from Other Tools and AI](#how-it-differs-from-other-tools-and-ai)
+- [SQLite Database and Scan History](#sqlite-database-and-scan-history)
+- [Features](#features)
+- [Architecture Overview](#architecture-overview)
+- [UML Diagrams](#uml-diagrams)
+- [Project Structure](#project-structure)
+- [Dependencies](#dependencies)
+- [Database Schema](#database-schema)
+- [REST API & Web Server](#rest-api--web-server)
+- [Quality Rules (27 per-file rules)](#quality-rules-27-per-file-rules)
+- [OWASP Security Rules](#owasp-security-rules)
+- [Report Formats](#report-formats)
+- [How to Build](#how-to-build)
+- [How to Run](#how-to-run)
+- [Configuration](#configuration)
+
+---
+
+## Screenshots
+
+These screenshots show the desktop app after scanning the `HospitalSystem` demo project.
 
 ### Home
+![CleanCheck home screen](docs/images/screenshots/home.png)
 
-![CleanCheck desktop application](images/home.png)
+### Dashboard and scan summary
+![Dashboard with quality score and finding counts](docs/images/screenshots/dashboard.png)
 
-### Analyze a project
+### Finding details and source preview
+![Issues view with a selected finding and code preview](docs/images/screenshots/issues.png)
 
-![Analyze page](images/analyze.png)
+### Security review
+![Security grade and CWE and OWASP findings](docs/images/screenshots/security-review.png)
 
-### Review findings and source code
-
-![Issues page](images/issues.png)
-
-### Review security findings
-
-![Security Review page](images/security-review.png)
-
-### Find the most important hotspots
-
-![Metrics page](images/metrics.png)
-
-### Verify a supported fix
-
-![Fix Verification page](images/fix-verification.png)
+### Fix verification
+![Verified fix workflow and before-and-after example](docs/images/screenshots/fix-verification.png)
 
 ---
 
-## 🚦 Quick Example
+## What CleanCheck Is
 
-**Input** (`Student.java`):
+CleanCheck examines **Java source code**, without requiring the scanned project to compile first. JavaParser builds an abstract syntax tree (AST); source discovery filters and reads candidate files; the rule engine applies per-file and project-wide rules; then CleanCheck produces findings with file, line, severity, explanation, and suggested action. The UI, CLI/CI runner, and local web dashboard use the same analysis core.
 
-```java
-public class Student {
-    String name; // Field is not private
+The result is meant to guide a developer's review. A finding is a likely issue or a maintainability signal to inspect, not proof of a defect. Static pattern checks can miss behavior that depends on runtime data, configuration, framework wiring, multiple files, or deployment environment. Security results are preliminary review leads, not a certification that an application is secure.
 
-    public void doNothing() {
-    } // Empty method
-}
-```
+### What happens during a scan
 
-**Example findings:**
+1. Choose a Java project folder.
+2. CleanCheck discovers eligible `.java` files and applies configured exclusions.
+3. JavaParser parses each file; parse failures are reported rather than silently treated as clean.
+4. Enabled quality and security rules inspect files; the duplicate-code rule compares the project sources.
+5. CleanCheck computes quality/security summaries, renders findings and reports, and saves a scan record locally when persistence is available.
+6. Compare this scan with the project's baseline to see new, resolved, unchanged, or moved findings.
 
-| Rule | Severity | Example message |
+A normal scan is read-only. In the GUI, a supported issue-level fix can be requested separately. That flow backs up the file, applies the fix, re-analyzes and checks compilation when a JDK is available, then keeps the result or restores the backup according to verification. Not every finding has an automatic fix.
+
+## How It Differs from Other Tools and AI
+
+These tools serve overlapping but different jobs. The comparison below describes CleanCheck's intended role; it is not a claim that one tool is universally better.
+
+| Option | Typical focus | How CleanCheck relates |
 |---|---|---|
-| Encapsulation | WARNING | Field should be private |
-| Empty Method | INFO | Method body appears to be empty |
+| **CleanCheck** | Offline Java AST checks, guided findings, local scan history/baselines, reports, and a guarded fix workflow | A compact desktop tool for learning, reviewing, and tracking Java project quality. |
+| **Checkstyle** | Java formatting and coding-convention checks | CleanCheck includes some convention checks and adds maintainability, security-pattern, scoring, history, and guided-fix views. Use Checkstyle when consistent style enforcement is the main need. |
+| **PMD** | Rule-based static analysis for code smells and common programming problems | Similar static-analysis category; PMD is a separate, established rule tool with its own rule set and workflows. CleanCheck emphasizes an approachable GUI, scan comparison, and its fix-verification flow. |
+| **SpotBugs** | Bytecode analysis for bug patterns | Different analysis input and emphasis. CleanCheck analyzes Java source and can run before a successful build; the tools can complement each other. |
+| **SonarQube** | Broader team and CI quality platform, dashboards, and integrations | CleanCheck is a smaller local application; it does not provide the same centralized team platform. SonarQube or other CI platforms may be a better fit for organization-wide governance. |
+| **AI coding assistant / chat** | Contextual explanations, code generation, and interactive suggestions | AI can reason more flexibly about context and propose broader changes, but answers can vary and need review. CleanCheck applies explicit, repeatable rules and scores locally. The app has no AI integration; use AI separately if desired, and validate suggestions before changing code. |
 
-The exact findings and score depend on the project, the enabled rules, and the configuration.
+**In short:** CleanCheck favors predictable rule-based feedback, a local workflow, and scan-to-scan progress. AI favors flexible conversation and context-sensitive suggestions. Static tools and AI can be used together: use CleanCheck to surface repeatable signals and history, then use a developer or AI assistant to investigate complex context and review any proposed change.
 
----
+## SQLite Database and Scan History
 
-## 🔄 How Analysis Works
+The database is CleanCheck's **local memory for scan history**, not a database that CleanCheck scans inside the user's application. It stores project records, scan summaries, issue snapshots, and the selected baseline so that the app can show history, trends, and regressions after the app is closed. It does not store the target project's full source code.
 
-CleanCheck scans source files, parses Java syntax, runs enabled rules, and combines the findings into a result that the desktop app, CLI, and report exporters can use.
+- **Engine:** embedded SQLite through JDBC; no separate database server or account is required.
+- **Default file:** `${user.home}/.cleancheck/database/cleancheck.db` (on Windows, under the current user's home folder, commonly `C:\Users\<name>\.cleancheck\database\cleancheck.db`).
+- **Override:** start Java with `-Dcleancheck.database.path=/absolute/path/cleancheck.db` before the main class or `-jar` argument.
+- **Relationships:** one project has many scans; each scan has its issue snapshot; a project can point to one active baseline scan. Foreign keys and cascading deletes maintain these relationships.
+- **Stored data:** project name/path, scan date and score/count totals, plus each finding's relative file name, line, rule, severity, message, and suggestion. Treat the local DB as project metadata that may reveal paths and findings; protect or remove it as appropriate when sharing a machine.
+- **Resilience/performance:** schema initialization and migration are automatic; SQLite foreign-key checks and a busy timeout are enabled, and WAL mode is requested where supported.
 
-```text
-Choose a project
-      │
-      ▼
-Find Java source files
-      │
-      ▼
-Parse Java source into AST
-      │
-      ├──► Quality rules
-      ├──► SOLID checks
-      ├──► Security checks
-      └──► Project-wide duplicate-code check
-                    │
-                    ▼
-             Analysis results
-              ┌─────┼──────┐
-              ▼     ▼      ▼
-          Desktop  Reports  Local history
-```
-
-CleanCheck uses JavaParser to analyze Java syntax. A file that cannot be parsed is reported as a **Parse Error** finding instead of being silently treated as clean.
-
-The analyzer excludes generated and tool-managed folders such as `.git`, `target`, `build`, `out`, and `.cleancheck-backups` from project scans.
+The baseline is a reference scan, not a copy of the source tree. New scans are compared with it to classify findings and show score changes. The schema details are in [Database Schema](#database-schema).
 
 ---
 
-## 🏗️ Architecture
+## Features
 
-The project separates source discovery, analysis rules, results, fixes, storage, reports, and the user interface.
+| Feature | Detail |
+|---------|--------|
+| **Static Analysis** | AST-based analysis via JavaParser — no compilation needed |
+| **27 per-file quality rules** | Naming, complexity, encapsulation, SOLID, error handling, and more |
+| **10 security rules + 1 project-wide rule** | Security checks include injection and unsafe input patterns; duplicate-code comparison runs across project files |
+| **Quality Score** | Density-normalised score (0–100) with letter grade: Excellent / Good / Fair / Poor |
+| **Regression Analysis** | Compares every new scan against a baseline; shows new, resolved, moved, and unchanged issues |
+| **Auto-Fix Engine** | Verified, compile-checked fixes applied per-issue from the GUI (read-only CLI) |
+| **History & Trend** | Full scan history stored in SQLite; trend chart in the GUI |
+| **Multiple Report Formats** | HTML, JSON, CSV, SARIF 2.1 |
+| **Desktop GUI** | JavaFX dark-theme application with 10+ pages |
+| **Web Dashboard** | Built-in HTTP server on `127.0.0.1:8080` |
+| **CI-Runner Mode** | Quality-gate integration for automated pipelines |
+| **Cross-Platform JAR** | Single uber-JAR for Windows, Linux, and macOS (Intel + Apple Silicon) |
 
-![CleanCheck architecture from the project presentation](images/architecture-overview.png)
+---
 
-### Rule engine
+## Architecture Overview
 
-The rule engine parses each Java file and shares its read-only AST with enabled rules. Project-wide checks, such as duplicate-code detection, run across the discovered source files.
+The desktop UI, command-line modes, web server, and Class Mode share the same analyzer. The analyzer discovers source files, runs the configured rules, and returns findings for scoring, reporting, and history.
 
-![Rule engine diagram from the project presentation](images/rule-engine.png)
-
-### Application components
-
-The same analysis pipeline is used by the desktop app and command-line entry points. Results can then be shown in the UI, saved locally, or exported.
-
-![Component architecture from the project presentation](images/component-architecture.png)
-
-### Main source folders
-
-```text
-analysis/      Findings, analysis results, and analysis models
-application/   Application orchestration, CLI, CI, Web UI, and IDE bridge
-rules/         Quality, SOLID, and security rules
-scanner/       Java source discovery and reading
-quality/       Quality score and quality-gate calculations
-risk/          File and rule risk ranking
-fix/           Controlled source edits and verification
-ui/            JavaFX pages and desktop interface
-database/      SQLite persistence and repositories
-report/        HTML, JSON, SARIF, and CSV exporters
-classmode/     Educational class and project review
-docs/          User guides, architecture, rules, and demo documentation
+```mermaid
+flowchart LR
+    GUI[JavaFX app] --> Coordinator[AnalysisCoordinator]
+    Coordinator --> CleanCheck[CleanCheck]
+    CLI[CLI] --> CleanCheck
+    CI[CI runner] --> Analyzer[ProjectAnalyzer]
+    Web[Local web server] --> Analyzer
+    ClassMode[Class Mode] --> Analyzer
+    CleanCheck --> Analyzer
+    Analyzer --> Discovery[SourceDiscovery]
+    Discovery --> Scanner[JavaFileScanner]
+    Analyzer --> Engine[RuleEngine]
+    Engine --> Rules[Quality and security rules]
+    Analyzer --> Result[AnalysisResult]
+    Result --> Reports[HTML, JSON, CSV, SARIF]
+    CleanCheck --> History[SQLite history and baselines]
 ```
 
 ---
 
-## 📋 The 13 Application Pages
+## UML Diagrams
 
-| Page | Purpose |
-|---|---|
-| **Home** | Start a project review and return to recent projects |
-| **Dashboard** | See the score and severity summary from the latest scan |
-| **Analyze** | Select a project and start a read-only analysis |
-| **Scan Results** | Review the most recent scan summary |
-| **Issues** | Search, filter, inspect, and fix eligible findings |
-| **Security Review** | Review preliminary security findings and their CWE/OWASP mappings |
-| **Metrics** | Find risky files and rules to prioritize |
-| **Regression** | Compare the latest scan with a previous scan |
-| **Quality History** | Review saved scans over time |
-| **Class Mode** | Review and rank student projects for educational use |
-| **Fix Verification** | Understand the backup, fix, verification, and rollback process |
-| **Rules** | Read about supported analysis rules |
-| **About** | View the purpose and technical overview of CleanCheck |
+The eight image diagrams below are taken from the project presentation. The core class and analysis sequence diagrams are updated to match the current source, including the `SourceDiscovery` layer.
+
+### Use-case diagram
+
+![Use-case diagram for CleanCheck](docs/images/uml/use-case.png)
+
+### Core class diagram
+
+```mermaid
+classDiagram
+    direction LR
+    class CleanCheckGUI
+    class AnalysisCoordinator
+    class CleanCheck
+    class CiRunner
+    class WebServer
+    class ClassMode
+    class ProjectAnalyzer
+    class SourceDiscovery
+    class JavaFileScanner
+    class RuleEngine
+    class Rule
+    class ProjectRule
+    class AnalysisResult
+    class Warning
+    class QualityScore
+    class SecurityScore
+
+    CleanCheckGUI --> AnalysisCoordinator : starts desktop analysis
+    AnalysisCoordinator --> CleanCheck : analyze-only run
+    CleanCheck --> ProjectAnalyzer : analyzes project
+    CiRunner --> ProjectAnalyzer : analyzes project
+    WebServer --> ProjectAnalyzer : analyzes project
+    ClassMode --> ProjectAnalyzer : analyzes student projects
+    ProjectAnalyzer *-- SourceDiscovery : discovers and reads files
+    SourceDiscovery *-- JavaFileScanner : scans Java files
+    ProjectAnalyzer --> RuleEngine : executes rules
+    RuleEngine --> Rule : per-file rules
+    RuleEngine --> ProjectRule : project-wide rules
+    ProjectAnalyzer --> AnalysisResult : creates
+    AnalysisResult o-- Warning : contains findings
+    Rule ..> Warning : produces
+    ProjectRule ..> Warning : produces
+    QualityScore ..> Warning : scores
+    SecurityScore ..> Warning : grades security findings
+```
+
+### Rules and findings class diagram
+
+![Rules, project-wide rules, and findings](docs/images/uml/rules-and-findings.png)
+
+### Verified-fix class diagram
+
+![Verified-fix components and outcomes](docs/images/uml/verified-fix-components.png)
+
+### Persistence class diagram
+
+![Repositories and scan comparison services](docs/images/uml/persistence-components.png)
+
+### Analysis sequence diagram
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant GUI as CleanCheckGUI
+    participant Flow as AnalysisCoordinator
+    participant App as CleanCheck
+    participant Analyzer as ProjectAnalyzer
+    participant Discovery as SourceDiscovery
+    participant Scanner as JavaFileScanner
+    participant Rules as RuleEngine
+    participant Score as QualityScore
+
+    User->>GUI: Select project and start analysis
+    GUI->>Flow: startAnalysis()
+    Flow->>App: execute(--analyze-only)
+    App->>Analyzer: analyze(projectRoot)
+    Analyzer->>Discovery: discover(root, engine)
+    Discovery->>Scanner: scan(root)
+    Scanner-->>Discovery: Java source paths
+    Discovery-->>Analyzer: filtered source paths
+    loop For each Java file
+        Analyzer->>Discovery: read(file)
+        Discovery->>Scanner: readFile(file)
+        Scanner-->>Discovery: source text
+        Discovery-->>Analyzer: source text
+        Analyzer->>Rules: analyze(file, source)
+        Rules-->>Analyzer: findings
+    end
+    Analyzer->>Rules: analyzeProject(allSources)
+    Rules-->>Analyzer: project-wide findings
+    Analyzer-->>App: AnalysisResult
+    App->>Score: calculate(warnings, sourceLines)
+    Score-->>App: quality score
+    App-->>Flow: scan outcome
+    Flow-->>GUI: update dashboard and review pages
+```
+
+### Safe-fix decision flow
+
+![Backup, apply, re-analyze, compile, and keep or roll back](docs/images/uml/verified-fix-flow.png)
+
+### Verified-fix sequence diagram
+
+![Verified-fix sequence and rollback conditions](docs/images/uml/verified-fix-sequence.png)
+
+### Database entity-relationship diagram
+
+![SQLite Project, Scan, Issue, and Baseline relationships](docs/images/uml/database-erd.png)
+
+### Scan persistence and comparison sequence
+
+![Saving scans and comparing findings with the baseline](docs/images/uml/scan-comparison-sequence.png)
+
+---
+## Project Structure
+
+```
+CleanCheck/
+├── pom.xml                          ← Maven build (Java 21, Shade plugin)
+├── README.md                        ← This file
+├── .gitignore
+├── cleancheck.properties            ← Default rule thresholds
+│
+├── dist/
+│   └── cleancheck-1.0.0-all-platforms.jar   ← Ready-to-run cross-platform JAR
+│
+├── target/
+│   └── cleancheck.jar                ← Build output used by java -jar
+│
+├── docs/images/
+│   ├── screenshots/                  ← Application screenshots used above
+│   └── uml/                          ← Design diagrams used above
+│
+├── src/
+│   └── main/java/com/cleancheck/
+│       │
+│       ├── Launcher.java            ← Shade-plugin entry point (opens JavaFX module)
+│       │
+│       ├── analysis/                ← Core AST primitives
+│       │   ├── JavaAst.java         ← JavaParser façade (thread-local parse context)
+│       │   ├── JavaSourceMask.java  ← Strips strings/comments before pattern matching
+│       │   ├── Severity.java        ← Enum: INFO, WARNING, CRITICAL
+│       │   ├── SourceTextIO.java    ← Reads source files from disk
+│       │   └── Warning.java         ← One detected issue: file, line, rule, severity, message
+│       │
+│       ├── application/             ← Entry points & orchestration
+│       │   ├── CleanCheck.java      ← CLI main class; runs full scan pipeline
+│       │   ├── CiRunner.java        ← CI quality-gate runner (exit 1 on gate failure)
+│       │   ├── WebServer.java       ← Built-in HTTP server (port 8080)
+│       │   ├── ProjectAnalyzer.java ← Discovers + analyzes all .java files
+│       │   ├── AnalysisResult.java  ← Immutable scan result (files, warnings, lines)
+│       │   ├── AppServices.java     ← Shared service locator
+│       │   ├── SourceDiscovery.java ← Walks project tree for .java files
+│       │   ├── ConsoleOutput.java   ← Thread-safe output stream wrapper
+│       │   └── IdeBridge.java       ← NetBeans / IDE output bridge
+│       │
+│       ├── config/                  ← Runtime configuration
+│       │   ├── CleanCheckConfig.java  ← Thresholds: max complexity, max params, etc.
+│       │   └── RuleConfig.java        ← Loads cleancheck.properties; enables/disables rules
+│       │
+│       ├── database/                ← SQLite persistence layer
+│       │   ├── DatabaseConnection.java     ← SQLite connection setup (WAL mode where supported)
+│       │   ├── DatabaseInitializer.java    ← Schema creation + migration (v1→v2)
+│       │   ├── DatabaseHistoryReset.java   ← Wipes all scan history
+│       │   ├── repository/
+│       │   │   ├── ProjectRepository.java       ← CRUD for Project table
+│       │   │   ├── ScanRepository.java          ← CRUD for Scan table + baseline management
+│       │   │   ├── IssueRepository.java         ← CRUD for Issue table
+│       │   │   ├── ScanHistoryRepository.java   ← Paginated scan history queries
+│       │   │   ├── ScanSummaryRepository.java   ← Aggregated scan stats per project
+│       │   │   └── ScanSummary.java             ← Record: scanId, date, score, counts
+│       │   └── service/
+│       │       ├── ScanPersistenceService.java  ← Saves a full scan (project + scan + issues)
+│       │       ├── IssueComparisonService.java  ← Diffs two scans; returns new/resolved/moved
+│       │       ├── ScanComparisonService.java   ← Score delta between two scans
+│       │       ├── IssueLoader.java             ← Loads issues from DB for comparison
+│       │       ├── IssueMatcher.java            ← Fuzzy-matches issues across scans
+│       │       ├── IssueChange.java             ← Enum: NEW, RESOLVED, UNCHANGED, MOVED
+│       │       └── IssueData.java               ← Lightweight issue record for DB reads
+│       │
+│       ├── fix/                     ← Verified auto-fix engine
+│       │   ├── FixEngine.java           ← Applies line-level patches
+│       │   ├── FixResult.java           ← Outcome of a fix attempt
+│       │   ├── VerifiedFix.java         ← Fix + compile verification result
+│       │   ├── FixVerificationService.java  ← Calls javac; confirms fix compiles
+│       │   ├── CompileCheck.java        ← Thin javac wrapper
+│       │   ├── SourceLineFixes.java     ← Catalogue of built-in line fixes
+│       │   └── SourceFileIO.java        ← Atomic file write with rollback
+│       │
+│       ├── quality/                 ← Scoring & gate
+│       │   ├── QualityScore.java    ← score = 100 − (penalty / (lines/100)); clamped [0,100]
+│       │   ├── QualityGate.java     ← Configurable pass/fail threshold
+│       │   └── SourceSize.java      ← Counts non-blank, non-comment source lines
+│       │
+│       ├── report/                  ← Report exporters
+│       │   ├── HtmlReportGenerator.java  ← Full multi-section HTML report
+│       │   ├── JsonReportExporter.java   ← JSON report
+│       │   ├── CsvReportExporter.java    ← CSV export
+│       │   ├── SarifReportExporter.java  ← SARIF 2.1 export
+│       │   ├── ReportWriter.java         ← Orchestrates all exporters
+│       │   ├── ReportFileWriter.java     ← Writes report files to disk
+│       │   ├── ReportFormat.java         ← Enum: HTML, JSON, CSV, SARIF
+│       │   ├── ReportOutputGuard.java    ← Prevents overwriting existing reports
+│       │   ├── ReportStyles.java         ← Shared CSS/JS for HTML reports
+│       │   ├── HtmlOverviewSection.java  ← Summary + score ring section
+│       │   ├── HtmlRegressionSection.java ← Regression diff section
+│       │   ├── IssuesSection.java        ← Per-file issues table
+│       │   ├── SecuritySection.java      ← OWASP findings section
+│       │   ├── QualityHistorySection.java ← Historical score chart
+│       │   ├── RiskHotspotsSection.java  ← Top riskiest files
+│       │   ├── FixPrioritiesSection.java ← Recommended fix order
+│       │   ├── RegressionSummary.java    ← DTO for regression numbers
+│       │   └── SecuritySection.java
+│       │
+│       ├── risk/
+│       │   └── RiskHotspotService.java  ← Ranks files by weighted issue density
+│       │
+│       ├── rules/                   ← 27 built-in per-file quality rules + plugin support
+│       │   ├── Rule.java            ← Interface: analyze(fileName, source) → List<Warning>
+│       │   ├── ProjectRule.java     ← Interface: analyze(Map<file,source>) → List<Warning>
+│       │   ├── RuleEngine.java      ← Loads + runs all enabled rules
+│       │   ├── RuleEducation.java   ← Human-readable rule explanations
+│       │   ├── IgnoreDirectives.java ← Parses `// cleancheck:ignore` comments
+│       │   └── [quality rule classes] ← See Quality Rules section below
+│       │
+│       ├── scanner/
+│       │   └── JavaFileScanner.java  ← Applies RuleEngine to a single file
+│       │
+│       ├── security/                ← OWASP detection rules
+│       │   ├── SecurityRules.java       ← Registry; returns all()/enabled() rules
+│       │   ├── SecurityRuleBase.java    ← Base class for OWASP rules
+│       │   ├── SecurityAst.java         ← AST helpers for security patterns
+│       │   ├── SecurityCallHelpers.java ← Detects dangerous method calls
+│       │   ├── SecurityHelpers.java     ← String-literal inspection helpers
+│       │   ├── SecurityCatalog.java     ← Catalogue of risky APIs
+│       │   └── SecurityScore.java       ← Security-only sub-score
+│       │
+│       ├── classmode/               ← Single-class deep analysis mode
+│       │   ├── ClassMode.java
+│       │   ├── ClassReport.java
+│       │   └── ClassHtmlReportExporter.java
+│       │
+│       └── ui/                      ← JavaFX GUI (40 classes)
+│           ├── CleanCheckGUI.java       ← JavaFX Application entry point
+│           ├── AppShell.java            ← Main window + sidebar navigation
+│           ├── HomePage.java            ← Landing page with recent projects
+│           ├── AnalyzePage.java         ← Project picker + scan launcher
+│           ├── ScanResultsPage.java     ← Real-time scan progress + summary
+│           ├── DashboardPage.java       ← Score ring + metrics overview
+│           ├── DashboardController.java
+│           ├── IssuesPage.java          ← Filterable issues table
+│           ├── IssuesWorkspace.java
+│           ├── SecurityReviewPage.java  ← OWASP findings list
+│           ├── MetricsPage.java         ← Charts: severity breakdown, top files
+│           ├── QualityHistoryPage.java  ← Historical score trend chart
+│           ├── RegressionPage.java      ← New vs. resolved issues diff
+│           ├── RulesPage.java           ← Catalogue of all rules + descriptions
+│           ├── FixVerificationPage.java ← Per-issue fix + compile verification
+│           ├── ClassModePage.java       ← Single-class deep analysis view
+│           ├── AboutPage.java
+│           ├── GuiTheme.java            ← Dark theme colour palette
+│           ├── ScoreRing.java           ← Animated quality-score gauge
+│           ├── TrendChart.java          ← Line chart for score history
+│           └── [20 more UI helpers]
+│
+└── src/test/java/com/cleancheck/   ← JUnit 5 test sources
+    ├── application/                ← Web server API tests
+    ├── fix/                        ← Verified-fix tests
+    ├── quality/                    ← Score tests
+    ├── rules/                      ← Quality-rule tests
+    └── security/                   ← Security-rule tests
+```
 
 ---
 
-## 🔍 Rules Reference
+## Dependencies
 
-CleanCheck includes **38 rules**:
+Defined in `pom.xml`:
 
-- **22 code-quality rules**
-- **5 educational SOLID checks**
-- **10 preliminary security rules**
-- **1 project-wide duplicate-code rule**
+| Library | Group ID | Version | Scope | Purpose |
+|---------|----------|---------|-------|---------|
+| **SQLite JDBC** | `org.xerial` | 3.50.3.0 | compile | Embedded database driver |
+| **JavaFX Controls** | `org.openjfx` | 21.0.8 | compile | GUI widgets (Button, TableView, Chart…) |
+| **JavaFX FXML** | `org.openjfx` | 21.0.8 | compile | FXML loader support |
+| **JavaParser** | `com.github.javaparser` | 3.28.2 | compile | AST parsing for Java source files |
+| **JUnit 5 (Jupiter)** | `org.junit.jupiter` | 5.11.4 | **test** | Unit & integration testing |
 
-### Code quality — 22 rules
+### Build Plugins
 
-| # | Rule | What it checks |
-|---:|---|---|
-| 1 | Encapsulation | Fields that may need to be `private` |
-| 2 | Empty Method | Methods with empty bodies |
-| 3 | Empty If | Empty `if` blocks |
-| 4 | Empty While | Empty `while` blocks |
-| 5 | Infinite Loop | Loops that may not terminate |
-| 6 | Too Many Parameters | Methods with more parameters than the configured limit |
-| 7 | Naming Convention | Names that do not follow the configured conventions |
-| 8 | Data Type | Potential type issues |
-| 9 | Empty Catch | Catch blocks with no meaningful handling |
-| 10 | Magic Number | Numeric literals that may be clearer as named constants |
-| 11 | Long Method | Methods that exceed the configured length |
-| 12 | System Out | Direct console output |
-| 13 | Missing Package | Java files without a package declaration |
-| 14 | Unused Import | Imports that appear unused |
-| 15 | Unused Variable | Variables that appear unused |
-| 16 | Cyclomatic Complexity | Methods with high branching complexity |
-| 17 | Deep Nesting | Excessively nested code |
-| 18 | String Comparison | Potentially incorrect string comparisons |
-| 19 | Generic Catch | Broad exception handling |
-| 20 | Unclosed Resource | Resources that may not be closed |
-| 21 | Equals HashCode | Potential inconsistency between `equals` and `hashCode` |
-| 22 | Class Length | Classes that exceed the configured length |
+| Plugin | Version | Purpose |
+|--------|---------|---------|
+| `maven-compiler-plugin` | 3.15.0 | Compiles to Java 21 bytecode |
+| `maven-surefire-plugin` | 3.5.2 | Runs JUnit 5 tests |
+| `maven-shade-plugin` | 3.6.0 | Produces single runnable uber-JAR |
+| `exec-maven-plugin` | 3.5.1 | `mvn exec:java` support |
+| `javafx-maven-plugin` | 0.0.8 | `mvn javafx:run` for the GUI |
 
-### SOLID checks — 5 rules
+### Cross-Platform Profile
 
-- **SRP** — Single Responsibility Principle
-- **OCP** — Open/Closed Principle
-- **LSP** — Liskov Substitution Principle
-- **ISP** — Interface Segregation Principle
-- **DIP** — Dependency Inversion Principle
-
-SOLID checks are educational heuristics that can help start a design review. They are not formal verification and may require human judgment.
-
-### Security checks — 10 rules
-
-| Rule | CWE | OWASP Top 10 (2021) |
-|---|---|---|
-| SQL Injection | CWE-89 | A03 Injection |
-| Hardcoded Secret | CWE-798 | A07 Identification and Authentication Failures |
-| Weak Cryptography | CWE-327 | A02 Cryptographic Failures |
-| Insecure Random | CWE-338 | A02 Cryptographic Failures |
-| Command Injection | CWE-78 | A03 Injection |
-| Path Traversal | CWE-22 | A01 Broken Access Control |
-| Unsafe Deserialization | CWE-502 | A08 Software and Data Integrity Failures |
-| Disabled Certificate Check | CWE-295 | A07 Identification and Authentication Failures |
-| Information Leak | CWE-209 | A04 Insecure Design |
-| XML External Entity (XXE) | CWE-611 | A05 Security Misconfiguration |
-
-### Project-wide duplicate-code rule
-
-The duplicate-code rule compares code across the analyzed project. Unlike per-file rules, it needs to consider multiple source files to find repeated code.
+Run `mvn -Pall-platforms package` to include JavaFX native libraries for:
+**Windows · Linux · macOS (x64) · macOS (Apple Silicon)**
 
 ---
 
-## 🚨 Severity and Quality Score
+## Database Schema
 
-Findings are assigned one of three severity levels:
+CleanCheck uses an embedded **SQLite** database stored at `~/.cleancheck/database/cleancheck.db` (auto-created on first run). Schema version: **2** (auto-migrated).
 
-| Severity | Meaning |
-|---|---|
-| **CRITICAL** | A likely bug, crash, or high-impact issue that should be reviewed first |
-| **WARNING** | A design, maintenance, or security risk that needs review |
-| **INFO** | A lower-impact improvement or cleanup opportunity |
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Project                                                    │
+│  ─────────────────────────────────────────────────          │
+│  ProjectId   INTEGER PRIMARY KEY AUTOINCREMENT              │
+│  ProjectName TEXT    NOT NULL                               │
+│  ProjectPath TEXT    NOT NULL  ← UNIQUE index               │
+│  CreatedAt   TEXT    NOT NULL                               │
+└──────────────────────────┬──────────────────────────────────┘
+                           │ 1 : N (ON DELETE CASCADE)
+┌──────────────────────────▼──────────────────────────────────┐
+│  Scan                                                       │
+│  ─────────────────────────────────────────────────          │
+│  ScanId        INTEGER PRIMARY KEY AUTOINCREMENT            │
+│  ProjectId     INTEGER NOT NULL  → Project.ProjectId        │
+│  ScanDate      TEXT    NOT NULL                             │
+│  QualityScore  INTEGER NOT NULL  CHECK (0..100)             │
+│  TotalIssues   INTEGER NOT NULL  CHECK (>= 0)               │
+│  CriticalCount INTEGER NOT NULL  CHECK (>= 0)               │
+│  WarningCount  INTEGER NOT NULL  CHECK (>= 0)               │
+│  InfoCount     INTEGER NOT NULL  CHECK (>= 0)               │
+└──────────────────────────┬──────────────────────────────────┘
+                           │ 1 : N (ON DELETE CASCADE)
+┌──────────────────────────▼──────────────────────────────────┐
+│  Issue                                                      │
+│  ─────────────────────────────────────────────────          │
+│  IssueId     INTEGER PRIMARY KEY AUTOINCREMENT              │
+│  ScanId      INTEGER NOT NULL  → Scan.ScanId                │
+│  FileName    TEXT    NOT NULL                               │
+│  LineNumber  INTEGER NOT NULL  CHECK (>= 0)                 │
+│  RuleName    TEXT    NOT NULL                               │
+│  Severity    TEXT    NOT NULL  CHECK IN ('INFO','WARNING','CRITICAL') │
+│  Message     TEXT    NOT NULL                               │
+│  Suggestion  TEXT    NOT NULL                               │
+└─────────────────────────────────────────────────────────────┘
 
-The **Quality Score** summarizes the findings from a scan. It is intended as a project-specific prioritization and comparison aid, especially for before-and-after review. It is not an industry certification, a measure of security, or a guarantee of correctness.
+┌─────────────────────────────────────────────────────────────┐
+│  Baseline                      (1 active baseline / project)│
+│  ─────────────────────────────────────────────────          │
+│  BaselineId INTEGER PRIMARY KEY AUTOINCREMENT               │
+│  ProjectId  INTEGER NOT NULL UNIQUE → Project.ProjectId     │
+│  ScanId     INTEGER NOT NULL        → Scan.ScanId           │
+│  CreatedAt  TEXT    NOT NULL                                │
+└─────────────────────────────────────────────────────────────┘
+```
 
----
+**Indexes (v2 migration):**
 
-## 🛡️ Verified Fixes
-
-A normal scan is read-only. CleanCheck changes source files only when the user explicitly applies a supported fix from the Issues page.
-
-The fix workflow is:
-
-1. Create a local backup of the file.
-2. Apply the rule-specific edit.
-3. Re-analyze the project.
-4. Check whether the finding is resolved and no worse result appeared.
-5. Run a compiler check when a JDK is available.
-6. Keep the edit if verification passes; otherwise restore the backup.
-
-![Verified fix workflow from the project presentation](images/verified-fix-workflow.png)
-
-The supported automatic-fix categories are:
-
-- Data Type
-- String Comparison
-- Encapsulation
-- Unused Variable
-- Magic Number
-- System Out
-- Naming Convention
-- Missing Package
-- Unused Import
-- Information Leak (`printStackTrace()` handling)
-
-A fix is offered only when CleanCheck considers the selected finding eligible. Many findings need a behavior or design decision, so they must be fixed manually. Review every diff and run the project’s own tests before shipping a change.
-
----
-
-## 📈 Metrics, Regression, and History
-
-### Metrics
-
-The Metrics page ranks files and rules by their findings and risk. It helps answer questions such as:
-
-- Which file should be reviewed first?
-- Which rule contributes most to the current risk?
-- Where are findings concentrated?
-
-### Regression
-
-After a code change, run another scan to compare it with a previous scan. Regression tracking helps identify new, resolved, or changed findings.
-
-### Quality History
-
-The desktop app stores scan history in a local SQLite database. A saved scan includes project and scan information, findings, and severity counts. The application can compare scans against a saved baseline.
-
-![Local database schema from the project presentation](images/database-schema.png)
-
-CI mode is read-only and does not require the desktop database.
+| Index | Columns | Purpose |
+|-------|---------|---------|
+| `ux_project_path` | `Project(ProjectPath)` UNIQUE | Prevents duplicate project entries |
+| `ix_scan_project_id` | `Scan(ProjectId, ScanId DESC)` | Fast latest-scan lookups |
+| `ix_issue_scan_id` | `Issue(ScanId)` | Fast issue retrieval per scan |
+| `ix_issue_scan_rule_file` | `Issue(ScanId, RuleName, FileName)` | Regression comparison queries |
+| `ix_scan_project_date` | `Scan(ProjectId, ScanDate)` | History page filtering |
 
 ---
 
-## 📄 Reports and Integrations
+## REST API & Web Server
 
-CleanCheck can export analysis results in several formats:
+The built-in HTTP server binds **exclusively** to `127.0.0.1` (localhost only — not reachable from other machines). It is started by passing a project path and optional port.
 
-| Format | Use |
-|---|---|
-| **HTML** | Readable standalone report for sharing or review |
-| **JSON** | Structured results for scripts and integrations |
-| **SARIF** | Findings format supported by code-scanning tools |
-| **CSV** | Tabular results for spreadsheets and summaries |
+**Default port:** `8080`
 
-The desktop app can create an HTML report from the **Report** action. CLI and CI modes can export reports without opening the GUI.
+### Endpoints
 
-### Optional local Web UI
+| Method | Path | Description | Response |
+|--------|------|-------------|----------|
+| `GET` | `/` | HTML home page with project info and quick links | `text/html` |
+| `GET` | `/api/v1/health` | Health check | `{"status":"UP"}` |
+| `GET` | `/api/v1/scan` | Triggers a full project analysis and returns JSON results | `application/json` |
+| `GET` | `/dashboard` | Renders the full HTML analysis report | `text/html` |
 
-The optional Web UI runs on `127.0.0.1` and provides read-only GET endpoints. It is not exposed to other computers on the local network.
+> **Security note:** The server rejects any `Host` header that is not a localhost value and returns `405 Method Not Allowed` for any non-GET request.
 
-### IDE bridge
+### Thread Pool
 
-The IDE bridge provides a local connection point for editor integrations. See [`ide/README.md`](ide/README.md) for the current setup.
+4 daemon worker threads with a 32-request queue; excess requests run in the caller thread (CallerRunsPolicy).
 
----
-
-## 🆚 Why CleanCheck?
-
-| Tool | Main focus | CleanCheck’s role |
-|---|---|---|
-| Checkstyle | Style and formatting | Adds issue explanations and review guidance |
-| PMD | Code-quality rules | Offers a focused educational workflow |
-| SpotBugs | Potential bugs | Complements bug-focused analysis |
-| SonarQube | Broad quality and CI platform | Provides a lightweight local desktop option |
-
-CleanCheck is not a replacement for these tools. It offers a local workflow for understanding findings, reviewing selected fixes, and tracking changes over time.
-
-### CleanCheck + AI
-
-AI assistants can help explain code and explore possible solutions. CleanCheck provides repeatable rule-based checks that run locally, giving you a consistent baseline to review alongside AI suggestions.
-
----
-
-## 🛠️ Tech Stack
-
-- **Java 26** — application and analysis code
-- **JavaFX 26** — desktop interface
-- **JavaParser 3.28.2** — Java source and AST analysis
-- **SQLite JDBC 3.50.3.0** — local persistence
-- **Maven** — build and dependency management
-- **JUnit 5.11.4** — automated tests
-
----
-
-## 🚀 Getting Started
-
-### Requirements
-
-- JDK 26
-- Maven 3.9 or later
-- Internet access for the first build to download dependencies
-- After dependencies are downloaded, the app can be run offline
-
-### Run the desktop application
-
-From the repository root:
+### Start the Web Server
 
 ```bash
-mvn clean javafx:run
+java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
+     com.cleancheck.application.WebServer \
+     /path/to/your/java/project \
+     8080
 ```
 
-### Analyze a project from the command line
+---
 
-Replace the example path with the folder you want to analyze:
+## Quality Rules (27 per-file rules)
+
+| # | Rule Class | Description | Default Severity |
+|---|------------|-------------|-----------------|
+| 1 | `EncapsulationRule` | Public fields without getters/setters | WARNING |
+| 2 | `EmptyMethodRule` | Methods with empty or comment-only bodies | WARNING |
+| 3 | `EmptyIfRule` | `if` blocks with no statements | WARNING |
+| 4 | `EmptyWhileRule` | `while` loops with empty bodies | WARNING |
+| 5 | `EmptyCatchRule` | `catch` blocks that swallow exceptions silently | CRITICAL |
+| 6 | `InfiniteLoopRule` | Loops with no reachable exit condition | CRITICAL |
+| 7 | `TooManyParametersRule` | Methods exceeding the parameter threshold (built-in default: 4; bundled sample: 5) | WARNING |
+| 8 | `NameConventionRule` | Classes, methods, and constants violating Java naming conventions | WARNING |
+| 9 | `DataTypeRule` | Use of raw types or `Object` where generics are appropriate | WARNING |
+| 10 | `MagicNumberRule` | Unexplained numeric literals (not 0, 1, or named constants) | INFO |
+| 11 | `LongMethodRule` | Methods exceeding the line threshold (built-in default: 40; bundled sample: 30) | WARNING |
+| 12 | `SystemOutRule` | Direct `System.out.print*` calls in production code | INFO |
+| 13 | `MissingPackageRule` | Source files without a `package` declaration | WARNING |
+| 14 | `UnusedImportRule` | Import statements that are never referenced | INFO |
+| 15 | `UnusedVariableRule` | Local variables declared but never read | WARNING |
+| 16 | `CyclomaticComplexityRule` | Methods with complexity above threshold (default: 10) | WARNING |
+| 17 | `DeepNestingRule` | Code nested beyond the depth threshold (default: 4) | WARNING |
+| 18 | `StringComparisonRule` | `==` / `!=` used to compare `String` objects | CRITICAL |
+| 19 | `GenericCatchRule` | Catching `Exception` or `Throwable` instead of specific types | WARNING |
+| 20 | `UnclosedResourceRule` | `Closeable` resources opened outside a try-with-resources | WARNING |
+| 21 | `EqualsHashCodeRule` | `equals()` overridden without `hashCode()` (or vice versa) | CRITICAL |
+| 22 | `ClassLengthRule` | Classes exceeding the line threshold (built-in default: 500; bundled sample: 300) | WARNING |
+| 23 | `SolidSrpRule` | Classes with too many public methods (Single Responsibility) | WARNING |
+| 24 | `SolidOcpRule` | Switch statements with many cases (Open-Closed indicator) | WARNING |
+| 25 | `SolidLspRule` | Subclasses that break the Liskov Substitution Principle | WARNING |
+| 26 | `SolidIspRule` | Interfaces with too many methods (Interface Segregation) | WARNING |
+| 27 | `SolidDipRule` | Concrete-class dependencies instead of abstractions (DIP) | WARNING |
+
+> These are the 27 per-file quality rules. `DuplicateCodeRule` is an additional project-wide rule, and the 10 security rules bring the built-in registry total to 38. Parse Error is a separate analysis diagnostic. Rules can be disabled or severity-overridden in `cleancheck.properties`.
+
+---
+
+## OWASP Security Rules
+
+The security catalog contains 10 built-in checks. They are heuristic source-pattern checks and can produce false positives or miss context-dependent vulnerabilities. They can be individually disabled with `security.rules.disabled`; keep security findings enabled for normal reviews.
+
+| Rule | OWASP Category | What It Detects |
+|------|---------------|-----------------|
+| SQL Injection | A03:2021 — Injection | Dynamically assembled SQL passed to database APIs |
+| Command Injection | A03:2021 — Injection | Variable data used to build OS commands |
+| Path Traversal | A01:2021 — Broken Access Control | File paths influenced by untrusted input |
+| Weak Cryptography | A02:2021 — Cryptographic Failures | Broken or risky algorithms/modes such as MD5, SHA-1, DES, RC4, or ECB |
+| Insecure Random | A02:2021 — Cryptographic Failures | Predictable randomness used in security-sensitive values |
+| Hardcoded Secret | A07:2021 — Identification and Authentication Failures | Passwords, tokens, or keys embedded as literals |
+| Disabled Certificate Check | A07:2021 — Identification and Authentication Failures | TLS certificate validation disabled or bypassed |
+| XML External Entity | A05:2021 — Security Misconfiguration | XML parser configuration that may allow external entities |
+| Unsafe Deserialization | A08:2021 — Software and Data Integrity Failures | Deserialization of untrusted data via Java object streams |
+| Information Leak | A04:2021 — Insecure Design | Sensitive exception or error details exposed to users/logs |
+
+---
+
+## Report Formats
+
+| Format | File Extension | Content |
+|--------|---------------|---------|
+| **HTML** | `.html` | Full interactive report: score ring, issues table, security findings, trend chart, risk hotspots, regression diff |
+| **JSON** | `.json` | Machine-readable: project info, score, all issues with file/line/rule/severity |
+| **CSV** | `.csv` | Flat spreadsheet: one row per issue |
+| **SARIF 2.1** | `.sarif` | Static Analysis Results Interchange Format — importable into GitHub Code Scanning, Azure DevOps, VS Code |
+
+---
+
+## How to Build
+
+**Prerequisites:** Java 21+, Apache Maven 3.6+
 
 ```bash
-mvn exec:java "-Dexec.mainClass=com.mycompany.cleancheck.application.CleanCheck" "-Dexec.args=C:/path/to/your-project --analyze-only"
+# Standard build (current-platform JAR)
+mvn clean package
+
+# Cross-platform JAR (Windows + Linux + macOS Intel + macOS ARM)
+mvn -Pall-platforms clean package
+
+# Output
+dist/cleancheck-1.0.0-all-platforms.jar   # pre-built cross-platform JAR
+target/cleancheck.jar                      # freshly built JAR
 ```
 
-### Export reports from the command line
+---
+
+## How to Run
+
+### 1 · Desktop GUI (Recommended)
 
 ```bash
-mvn exec:java "-Dexec.mainClass=com.mycompany.cleancheck.application.CiRunner" "-Dexec.args=C:/path/to/your-project --html report.html --json report.json --sarif report.sarif --csv report.csv"
+# Double-click the JAR, or:
+java -jar dist/cleancheck-1.0.0-all-platforms.jar
 ```
 
-### Run a CI quality gate
+### 2 · Command-Line Analysis
 
 ```bash
-mvn exec:java "-Dexec.mainClass=com.mycompany.cleancheck.application.CiRunner" "-Dexec.args=C:/path/to/your-project --json report.json --min-score 70 --fail-on-critical"
+java -jar dist/cleancheck-1.0.0-all-platforms.jar /path/to/java/project
 ```
 
-The CI runner returns:
+**Output:** Console report + HTML/JSON reports saved next to the project.
 
-| Exit code | Meaning |
-|---:|---|
-| `0` | Quality gate passed |
-| `1` | Quality gate failed |
-| `2` | Usage or I/O error |
-
-`--min-score` sets the minimum score for the gate. `--fail-on-critical` makes the gate fail when critical findings exist.
-
-### Build and run a JAR
+### 3 · Analysis Only (Read-Only, No Fix Attempt)
 
 ```bash
-mvn package
-java -jar target/cleancheck.jar
+java -jar dist/cleancheck-1.0.0-all-platforms.jar /path/to/java/project --analyze-only
 ```
 
-The runnable JAR supports the GUI and command-line modes. By default, the package includes JavaFX native libraries for the build operating system. The `all-platforms` Maven profile can be used for a cross-platform package.
-
-### Run tests
+### 4 · Web Server Mode
 
 ```bash
+java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
+     com.cleancheck.application.WebServer \
+     /path/to/java/project 8080
+```
+
+Then open: `http://localhost:8080`
+
+### 5 · CI Quality-Gate Mode
+
+```bash
+java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
+     com.cleancheck.application.CiRunner \
+     /path/to/java/project --min-score 70
+# Exit code 0 = gate passed | Exit code 1 = gate failed | Exit code 2 = error
+```
+
+### 6 · Maven (Development)
+
+```bash
+# Run GUI via Maven
+mvn javafx:run
+
+# Run CLI scan
+mvn exec:java -Dexec.mainClass=com.cleancheck.application.CleanCheck \
+              -Dexec.args="/path/to/project"
+
+# Run tests
 mvn test
 ```
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
-CleanCheck loads `cleancheck.properties` from the root of the project being analyzed. To customize a project, copy [`cleancheck.properties.example`](cleancheck.properties.example) into that project as `cleancheck.properties`.
+Built-in thresholds are: method lines 40, parameters 4, complexity 10, nesting depth 4, class lines 500, duplicate statements 5, SRP public methods 12, OCP switch entries 8, and ISP methods 10. The bundled `cleancheck.properties` is a sample project configuration and overrides some of these (for example, method lines 30 and class lines 300).
 
-Configuration can be used to:
-
-- Enable or disable rules
-- Set method-length and parameter-count thresholds
-- Set complexity, nesting, class-length, and duplicate-code thresholds
-- Override the severity of a rule
-- Exclude generated or otherwise irrelevant paths
-
-Example:
+Place `cleancheck.properties` in the scanned project root to configure that project's scan. You can select a different file with `-Dcleancheck.config=/path/to/file`. Missing or invalid individual values fall back to defaults.
 
 ```properties
-rules.disabled = Magic Number, System Out
+# Disable specific rules (comma-separated, case-insensitive)
+rules.disabled=System Out,Magic Number,Unused Import
+security.rules.disabled=Information Leak
 
-method.maxLines = 40
-method.maxParameters = 4
-method.maxComplexity = 10
-nesting.maxDepth = 4
-class.maxLines = 500
-duplicate.minStatements = 5
+# Override thresholds
+method.maxParameters=6
+method.maxLines=40
+method.maxComplexity=12
+class.maxLines=400
+nesting.maxDepth=5
+solid.srp.maxPublicMethods=15
+solid.ocp.maxSwitchEntries=8
+solid.isp.maxMethods=10
+duplicate.minStatements=5
 
-severity.Magic_Number = INFO
-severity.Generic_Catch = CRITICAL
+# Override severity for a specific rule
+severity.Empty_Method=CRITICAL
+severity.System_Out=WARNING
 
-exclude = **/generated/**
+# Exclude project-relative path globs
+exclude=**/generated/**, **/*Test.java
 ```
 
-To suppress an individual finding, use a comment on the finding line or the line above:
+### Suppress findings
 
-```java
-int timeout = 30; // cleancheck:ignore Magic Number
-```
-
-To suppress a rule on the following line:
+Use the supported source comments to suppress a line or file. The rule names are case-insensitive; a line comment can optionally list specific rule names.
 
 ```java
 // cleancheck:ignore
-int timeout = 30;
-```
+int timeout = 3000; // suppress all findings on this line
 
-To suppress a file:
+// cleancheck:ignore Magic Number
+int retries = 5;   // suppress only this rule on this line
 
-```java
 // cleancheck:ignore-file
 ```
 
----
-
-## 🗃️ Data and Privacy
-
-- Project source is analyzed locally by the desktop app and CLI.
-- Scan history is stored locally in SQLite by default at `database/cleancheck.db`.
-- Backups for verified fixes are stored locally under `.cleancheck-backups`.
-- The optional local Web UI binds to loopback (`127.0.0.1`).
-- Report files are written only when you choose an export location.
-- The first Maven build may need internet access to download dependencies.
-
-You can use the JVM property `cleancheck.database.path` to select a different SQLite database file. You can use `cleancheck.config` to select an explicit configuration file.
+Severity overrides use names such as `severity.Magic_Number=INFO`. Java `@SuppressWarnings` annotations are not interpreted as CleanCheck suppressions.
 
 ---
 
-## ⚠️ Security and Analysis Limitations
+## New in v1.0.0 — What's Changed
 
-CleanCheck is a developer aid. It is not a replacement for a security audit, threat model, dependency scanner, compiler, or test suite.
+| # | Feature | Detail |
+|---|---------|--------|
+| 1 | **Fix Confirmation Dialog** | A warning dialog now appears before any auto-fix is applied — prevents accidental modifications |
+| 2 | **Multi-level Undo** | Up to 10 fix snapshots are kept per session; rollback any of the last 10 applied fixes |
+| 3 | **Scan Progress Feedback** | Each file name and percentage is printed while scanning (`[12%] Analysing Foo.java`) |
+| 4 | **Weighted Quality Score** | OWASP findings weigh up to 4× more than style issues in the score formula |
+| 5 | **Security Rule Configuration** | Selectively enable/disable checks with `security.rules.disabled` in `cleancheck.properties` |
+| 6 | **Dashboard Cache** | The `/dashboard` endpoint caches scan results for 5 minutes to avoid re-scanning on every refresh |
+| 7 | **Source Suppression Directives** | Suppress findings by line or file with `// cleancheck:ignore` comments |
+| 8 | **CI Notifications** | `--notify-slack <url>` sends a JSON POST on gate failure; `--notify-email <addr>` logs the address for wrapper scripts |
+| 9 | **PDF-ready Report** | `--pdf <file.html>` exports a print-to-PDF browser page with cover, score ring, and issue table |
+| 10 | **Plugin System** | Drop rule JARs into `~/.cleancheck/plugins/` — they are loaded via `ServiceLoader<Rule>` |
+| 11 | **Baseline JSON Export** | `BaselineExportService` exports the current baseline scan to a versioned JSON file |
+| 12 | **Extended Unit Tests** | 56 JUnit 5 test methods across 5 test classes covering quality rules, security rules, scoring, fixes, and the web API |
+| 13–16 | **Code quality** | Weighted rule notes, sample config file, full rule education texts, record-based `IssueData` |
 
-- Security rules use AST and pattern-based checks and analyze one file at a time.
-- A finding may be a false positive.
-- A clean result can miss vulnerabilities, especially when data flow spans methods or classes.
-- CleanCheck does not check third-party dependency versions for known vulnerabilities.
-- SOLID results are design heuristics, not formal verification.
-- A quality score helps prioritize work; it does not prove correctness or security.
-- Review proposed changes, inspect the diff, and run your own tests before releasing software.
+### CI Usage — New Flags
 
----
+```bash
+# Fail the build if score drops below 70, send Slack alert, export PDF
+java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
+     com.cleancheck.application.CiRunner \
+     /path/to/project \
+     --min-score 70 \
+     --notify-slack https://hooks.slack.com/services/XXXX \
+     --pdf /tmp/cleancheck-report.html
+# Exit 0 = gate passed | 1 = gate failed | 2 = error
+```
 
-## 📚 Documentation
+### Plugin System
 
-- [User guide](docs/user-guide.md)
-- [Run guide](docs/RUN.md)
-- [Architecture](docs/architecture.md)
-- [Rules reference — English](docs/rules.md)
-- [Rules reference — Arabic](docs/rules-ar.md)
-- [CI and JSON](docs/ci-and-json.md)
-- [Score and limitations](docs/SCORE_AND_LIMITS.md)
-- [Code style](docs/code-style.md)
-- [Committee demo path](docs/committee-demo.md)
-- [Changelog](CHANGELOG.md)
+Place any JAR that contains a class implementing `com.cleancheck.rules.Rule`
+and registered via `META-INF/services/com.cleancheck.rules.Rule` into
+`~/.cleancheck/plugins/`. CleanCheck loads it automatically on startup.
 
----
+```
+~/.cleancheck/
+└── plugins/
+    └── my-company-rules.jar   ← loaded at runtime via ServiceLoader
+```
 
-## 🤝 Contributing
+### Security Rule Configuration
 
-Issues and pull requests are welcome.
-
-When changing the analyzer:
-
-- Add or update focused tests for rule behavior.
-- Update documentation when a rule or workflow changes.
-- Keep normal analysis read-only.
-- Preserve the verified-fix safety sequence: backup → apply → re-analyze → compile check when available → keep or roll back.
-- Run `mvn test` before submitting when your environment supports the required JDK and dependencies.
-
----
-
-> Don’t just make your code work. Make it easier to understand, safer to change, and simpler to review.
+```properties
+# In cleancheck.properties — disable specific OWASP rules
+security.rules.disabled=Information Leak,Insecure Random
+```

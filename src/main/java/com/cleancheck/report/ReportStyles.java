@@ -115,6 +115,13 @@ public final class ReportStyles {
             .hotspot-title { font-weight: 700; }
             .risk { float: right; font-weight: 700; color: var(--warning); }
             .footer { text-align: center; color: var(--muted); padding: 24px; font-size: 13px; }
+            .grid-2 {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 24px;
+                margin-top: 14px;
+            }
+            @media (max-width: 800px) { .grid-2 { grid-template-columns: 1fr; } }
             @media (max-width: 700px) {
                 .header { padding: 24px; }
                 .section { padding: 18px; overflow-x: auto; }

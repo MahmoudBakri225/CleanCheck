@@ -1,9 +1,13 @@
 package com.cleancheck.database.repository;
 
 import com.cleancheck.database.DatabaseConnection;
+import com.cleancheck.database.service.IssueData;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import com.cleancheck.analysis.Warning;
 
@@ -65,5 +69,33 @@ public class IssueRepository {
             }
             statement.executeBatch();
         }
+    }
+
+    /**
+     * Loads all issues for the given scan as lightweight {@link IssueData} records.
+     * Used by the baseline export service and regression comparisons.
+     */
+    public List<IssueData> findByScan(int scanId) throws SQLException {
+        String sql = "SELECT FileName, LineNumber, RuleName, Severity, Message, Suggestion "
+                + "FROM Issue WHERE ScanId = ? ORDER BY FileName, LineNumber";
+        List<IssueData> result = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, scanId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(new IssueData(
+                            rs.getString("FileName"),
+                            rs.getInt("LineNumber"),
+                            rs.getString("RuleName"),
+                            rs.getString("Severity"),
+                            rs.getString("Message"),
+                            rs.getString("Suggestion"),
+                            null   // fingerprint not persisted in this schema version
+                    ));
+                }
+            }
+        }
+        return result;
     }
 }

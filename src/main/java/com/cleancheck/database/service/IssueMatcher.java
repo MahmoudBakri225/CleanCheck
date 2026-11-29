@@ -66,16 +66,16 @@ final class IssueMatcher {
                 IssueData currentIssue =
                         currentIssues.get(currentIndex);
 
-                if (!previousIssue.fingerprint.equals(
-                        currentIssue.fingerprint)) {
+                if (!previousIssue.fingerprint().equals(
+                        currentIssue.fingerprint())) {
 
                     continue;
                 }
 
                 int distance =
                         Math.abs(
-                                previousIssue.lineNumber
-                                        - currentIssue.lineNumber
+                                previousIssue.lineNumber()
+                                        - currentIssue.lineNumber()
                         );
 
                 if (distance < smallestDistance) {
@@ -99,12 +99,12 @@ final class IssueMatcher {
                     true;
 
             int difference =
-                    currentIssue.lineNumber
-                            - previousIssue.lineNumber;
+                    currentIssue.lineNumber()
+                            - previousIssue.lineNumber();
 
             Map<Integer, Integer> counters =
                     shiftCounters.computeIfAbsent(
-                            previousIssue.fileName,
+                            previousIssue.fileName(),
                             key -> new HashMap<>()
                     );
 
@@ -216,14 +216,14 @@ final class IssueMatcher {
             IssueData currentIssue =
                     currentIssues.get(currentIndex);
 
-            if (!previousIssue.fingerprint.equals(
-                    currentIssue.fingerprint)) {
+            if (!previousIssue.fingerprint().equals(
+                    currentIssue.fingerprint())) {
 
                 continue;
             }
 
-            if (previousIssue.lineNumber ==
-                    currentIssue.lineNumber) {
+            if (previousIssue.lineNumber() ==
+                    currentIssue.lineNumber()) {
 
                 return currentIndex;
             }
@@ -251,22 +251,22 @@ final class IssueMatcher {
             IssueData currentIssue =
                     currentIssues.get(currentIndex);
 
-            if (!previousIssue.fingerprint.equals(
-                    currentIssue.fingerprint)) {
+            if (!previousIssue.fingerprint().equals(
+                    currentIssue.fingerprint())) {
 
                 continue;
             }
 
-            if (!previousIssue.severity.equals(
-                    currentIssue.severity)) {
+            if (!previousIssue.severity().equals(
+                    currentIssue.severity())) {
 
                 continue;
             }
 
             int distance =
                     Math.abs(
-                            previousIssue.lineNumber
-                                    - currentIssue.lineNumber
+                            previousIssue.lineNumber()
+                                    - currentIssue.lineNumber()
                     );
 
             if (distance < smallestDistance) {
@@ -308,16 +308,16 @@ final class IssueMatcher {
             IssueData currentIssue =
                     currentIssues.get(currentIndex);
 
-            if (!previousIssue.fingerprint.equals(
-                    currentIssue.fingerprint)) {
+            if (!previousIssue.fingerprint().equals(
+                    currentIssue.fingerprint())) {
 
                 continue;
             }
 
             int distance =
                     Math.abs(
-                            previousIssue.lineNumber
-                                    - currentIssue.lineNumber
+                            previousIssue.lineNumber()
+                                    - currentIssue.lineNumber()
                     );
 
             if (distance < smallestDistance) {

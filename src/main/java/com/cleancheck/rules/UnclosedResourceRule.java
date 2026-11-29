@@ -25,6 +25,9 @@ public class UnclosedResourceRule implements Rule {
             "PrintWriter", "PrintStream", "ObjectInputStream", "ObjectOutputStream",
             "RandomAccessFile", "Scanner", "Socket", "ServerSocket", "ZipFile", "JarFile");
 
+    private static final Set<String> READS = Set.of(
+            "read", "readObject", "readLine", "readAllBytes", "readAllLines", "next", "nextLine", "nextInt");
+
     @Override
     public String getName() {
         return "Unclosed Resource";
@@ -39,6 +42,18 @@ public class UnclosedResourceRule implements Rule {
                 if (!CLOSEABLE.contains(creation.getType().getNameAsString())
                         || isSystemStream(creation)
                         || isTryResource(creation)) {
+                    continue;
+                }
+                if (isReadAndDropped(creation)) {
+                    String type = creation.getType().getNameAsString();
+                    warnings.add(new Warning(
+                            fileName,
+                            JavaAst.line(creation),
+                            getName(),
+                            Severity.WARNING,
+                            type + " is read once and never closed.",
+                            "Open it in try-with-resources: try (" + type + " resource = ...) { ... }"
+                    ));
                     continue;
                 }
                 String variable = assignedLocal(creation);
@@ -93,6 +108,13 @@ public class UnclosedResourceRule implements Rule {
             parent = parent.getParentNode().orElse(null);
         }
         return false;
+    }
+
+    /** True for new X(...).readSomething(): nothing keeps a reference that could close it. */
+    private static boolean isReadAndDropped(ObjectCreationExpr creation) {
+        return creation.getParentNode().orElse(null) instanceof MethodCallExpr call
+                && call.getScope().orElse(null) == creation
+                && READS.contains(call.getNameAsString());
     }
 
     /** The local variable that directly receives the creation, or null. */

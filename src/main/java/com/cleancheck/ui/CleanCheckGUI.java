@@ -177,6 +177,8 @@ public class CleanCheckGUI extends Application {
             public IssuesWorkspace issues() { return issues; }
             public void requestAnalysis() { startAnalysis(); }
             public boolean analysisRunningOrFix() { return analysisRunning || fixRunning; }
+            public DashboardController dashboard() { return dashboard; }
+            public javafx.scene.layout.Pane rootPane() { return rootPane; }
         });
 
         analysis = new AnalysisCoordinator(new AnalysisCoordinator.Host() {
@@ -221,10 +223,8 @@ public class CleanCheckGUI extends Application {
                 scroll(resultsPage.create())
         );
 
-        pages.put(
-                "Issues",
-                scroll(createIssuesPage())
-        );
+        // Issues manages its own ListView scrolling — do not wrap in outer ScrollPane
+        pages.put("Issues", createIssuesPage());
 
         pages.put(
                 "Security Review",

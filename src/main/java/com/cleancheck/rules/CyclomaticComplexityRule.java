@@ -64,7 +64,7 @@ public class CyclomaticComplexityRule implements Rule {
         return warnings;
     }
 
-    static int complexity(CallableDeclaration<?> callable) {
+    public static int complexity(CallableDeclaration<?> callable) {
         int count = 1;
         count += owned(callable, IfStmt.class);
         count += owned(callable, ForStmt.class);

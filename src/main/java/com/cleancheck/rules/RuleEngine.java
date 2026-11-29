@@ -64,6 +64,8 @@ public class RuleEngine {
                 new SolidDipRule()
         ));
         allRules.addAll(SecurityRules.all());
+        // load user-supplied plugin rules from ~/.cleancheck/plugins/
+        allRules.addAll(PluginRuleLoader.loadAll());
         this.rules = allRules.stream()
                 .filter(rule -> isEnabled(rule.getName()))
                 .toList();

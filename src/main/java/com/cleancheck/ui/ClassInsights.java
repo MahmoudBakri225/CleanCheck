@@ -46,6 +46,7 @@ public record ClassInsights(
         int issues = 0;
         int critical = 0;
         Map<String, Integer> counts = new HashMap<>();
+        Map<String, Integer> projects = new HashMap<>();
         for (ClassReport report : ranked) {
             scoreSum += report.score();
             issues += report.totalIssues();
@@ -56,10 +57,14 @@ public record ClassInsights(
             for (Warning warning : report.issues()) {
                 counts.merge(warning.getRuleName(), 1, Integer::sum);
             }
+            report.issues().stream().map(Warning::getRuleName).distinct()
+                    .forEach(rule -> projects.merge(rule, 1, Integer::sum));
         }
         List<Map.Entry<String, Integer>> common = new ArrayList<>(counts.entrySet());
-        common.sort(Map.Entry.<String, Integer>comparingByValue().reversed()
-                .thenComparing(Map.Entry.comparingByKey()));
+        common.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(e -> projects.get(e.getKey()))
+                .thenComparingInt(Map.Entry::getValue)
+                .reversed()
+                .thenComparing(Map.Entry::getKey));
         return new ClassInsights(
                 ranked.size(),
                 (int) Math.round(scoreSum / (double) ranked.size()),

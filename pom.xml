@@ -42,11 +42,25 @@
             <artifactId>javaparser-core</artifactId>
             <version>3.28.2</version>
         </dependency>
+        
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.11.4</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- JGit: Git history baseline comparison -->
+        <dependency>
+            <groupId>org.eclipse.jgit</groupId>
+            <artifactId>org.eclipse.jgit</artifactId>
+            <version>6.7.0.202309050840-r</version>
+        </dependency>
     </dependencies>
 
     <profiles>
         <!-- mvn -Pall-platforms package: one cleancheck.jar for Windows, Linux and macOS (Intel + Apple Silicon).
-             JavaFX keeps its natives in per-platform jars; this profile puts all of them into the shaded jar. -->
+        JavaFX keeps its natives in per-platform jars; this profile puts all of them into the shaded jar. -->
         <profile>
             <id>all-platforms</id>
             <dependencies>
@@ -154,6 +168,12 @@
         <!-- target/cleancheck.jar is the runnable jar (see Launcher). -->
         <finalName>cleancheck</finalName>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
+
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

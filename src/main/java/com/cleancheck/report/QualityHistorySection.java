@@ -51,7 +51,7 @@ final class QualityHistorySection {
             WITH ordered AS (
                 SELECT
                     ScanId,
-                    ScanDate,
+                    datetime(ScanDate, 'localtime') AS ScanDate,
                     QualityScore,
                     TotalIssues,
                     CriticalCount,

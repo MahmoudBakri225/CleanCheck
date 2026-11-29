@@ -271,7 +271,8 @@ public final class SecurityRules {
     private static final class InsecureRandomRule extends SecurityRuleBase {
 
         private static final Pattern SECURITY_CONTEXT = Pattern.compile(
-                "token|password|passwd|secret|session|nonce|salt|csrf|apikey|api_key|privatekey|verification",
+                "token|password|passwd|secret|session|nonce|salt|csrf|apikey|api_key|privatekey|verification"
+                        + "|reset_?(?:code|token|key|pin)|otp_?code|generate_?otp|one_?time",
                 Pattern.CASE_INSENSITIVE);
 
         InsecureRandomRule() {
@@ -442,16 +443,34 @@ public final class SecurityRules {
 
         @Override
         void scan(CompilationUnit cu, String fileName, List<Warning> out) {
+            // Methods that already have a finding, so "new File" does not report the same path twice.
+            List<Node> reported = new ArrayList<>();
             for (ObjectCreationExpr creation : cu.findAll(ObjectCreationExpr.class)) {
                 if (FILE_TYPES.contains(creation.getType().getNameAsString())
                         && !creation.getArguments().isEmpty()) {
+                    int before = out.size();
                     check(out, fileName, creation, new ArrayList<>(creation.getArguments()));
+                    if (out.size() > before) {
+                        reported.add(SecurityAst.callableOf(creation));
+                    }
                 }
             }
             for (MethodCallExpr call : cu.findAll(MethodCallExpr.class)) {
                 boolean fileIo = SecurityCallHelpers.scopeIs(call, "Files") && FILE_IO_METHODS.contains(call.getNameAsString());
                 if (fileIo && !call.getArguments().isEmpty()) {
+                    int before = out.size();
                     check(out, fileName, call, new ArrayList<>(call.getArguments()));
+                    if (out.size() > before) {
+                        reported.add(SecurityAst.callableOf(call));
+                    }
+                }
+            }
+            for (ObjectCreationExpr creation : cu.findAll(ObjectCreationExpr.class)) {
+                Node callable = SecurityAst.callableOf(creation);
+                if (creation.getType().getNameAsString().equals("File")
+                        && !creation.getArguments().isEmpty()
+                        && reported.stream().noneMatch(node -> node == callable)) {
+                    check(out, fileName, creation, new ArrayList<>(creation.getArguments()));
                 }
             }
         }

@@ -51,4 +51,26 @@ public class ProjectRepository {
 
         throw new IllegalStateException("Database did not return an ID for the saved project.");
     }
+
+    /**
+     * Looks up a project by its absolute normalised path.
+     *
+     * @return the ProjectId, or {@code -1} when no matching project is found
+     */
+    public int findProjectId(String projectPath) {
+        String normalizedPath = Path.of(projectPath).toAbsolutePath().normalize().toString();
+        String sql = "SELECT ProjectId FROM Project WHERE ProjectPath = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, normalizedPath);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Unable to look up project: " + projectPath, e);
+        }
+        return -1;
+    }
 }

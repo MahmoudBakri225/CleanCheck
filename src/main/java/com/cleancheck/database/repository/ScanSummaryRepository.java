@@ -19,7 +19,7 @@ public class ScanSummaryRepository {
     private static final String FIND_PROJECT
             = "SELECT ProjectId FROM Project WHERE ProjectPath = ? LIMIT 1";
     private static final String FIND_LATEST
-            = "SELECT ScanId, ScanDate, QualityScore, TotalIssues, CriticalCount, "
+            = "SELECT ScanId, datetime(ScanDate, 'localtime') AS ScanDate, QualityScore, TotalIssues, CriticalCount, "
             + "WarningCount, InfoCount FROM Scan WHERE ProjectId = ? "
             + "ORDER BY ScanId DESC LIMIT ?";
 

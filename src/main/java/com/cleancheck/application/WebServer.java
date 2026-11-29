@@ -1,6 +1,5 @@
 package com.cleancheck.application;
 
-import com.cleancheck.analysis.Warning;
 import com.cleancheck.report.HtmlReportGenerator;
 import com.cleancheck.report.JsonReportExporter;
 import com.sun.net.httpserver.HttpExchange;
@@ -18,9 +17,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Minimal local web UI bound to 127.0.0.1 only (not reachable from other machines).
- * Open http://localhost:8787/
- * Serves JSON analysis and a simple HTML dashboard without changing the desktop app.
+ * Minimal local web UI bound to 127.0.0.1 only (not reachable from other
+ * machines). Open http://localhost:8787/ Serves JSON analysis and a simple HTML
+ * dashboard without changing the desktop app.
  */
 public final class WebServer {
 
@@ -28,7 +27,7 @@ public final class WebServer {
     }
 
     public static void main(String[] args) throws Exception {
-        int port = 8787;
+        int port = 8080;
         if (args.length == 0) {
             System.err.println("Usage: WebServer <project-folder> [port]");
             return;
@@ -43,8 +42,9 @@ public final class WebServer {
         int actualPort = running.server().getAddress().getPort();
         System.out.println("CleanCheck Web UI: http://127.0.0.1:" + actualPort + "/");
         System.out.println("Project: " + defaultProject);
-        System.out.println("API:     http://127.0.0.1:" + actualPort + "/api/analyze");
-        System.out.println("Report:  http://127.0.0.1:" + actualPort + "/report");
+        System.out.println("API:     http://127.0.0.1:" + actualPort + "/api/v1/scan");
+        System.out.println("Health:  http://127.0.0.1:" + actualPort + "/api/v1/health");
+        System.out.println("Report:  http://127.0.0.1:" + actualPort + "/dashboard");
     }
 
     static RunningServer start(Path project, int port) throws IOException {
@@ -61,7 +61,8 @@ public final class WebServer {
                 },
                 new ThreadPoolExecutor.CallerRunsPolicy());
         server.setExecutor(executor);
-        server.createContext("/", exchange -> route(exchange, normalizedProject));
+        DashboardCache dashboardCache = new DashboardCache(normalizedProject);
+        server.createContext("/", exchange -> route(exchange, normalizedProject, dashboardCache));
         try {
             server.start();
             return new RunningServer(server, executor);
@@ -73,6 +74,7 @@ public final class WebServer {
     }
 
     record RunningServer(HttpServer server, ThreadPoolExecutor executor) implements AutoCloseable {
+
         @Override
         public void close() {
             server.stop(0);
@@ -80,7 +82,7 @@ public final class WebServer {
         }
     }
 
-    private static void route(HttpExchange exchange, Path project) throws IOException {
+    private static void route(HttpExchange exchange, Path project, DashboardCache dashboardCache) throws IOException {
         String host = exchange.getRequestHeaders().getFirst("Host");
         if (!isLocalHost(host)) {
             respond(exchange, 403, "text/plain; charset=utf-8", "Only local Host values are accepted.");
@@ -92,10 +94,16 @@ public final class WebServer {
             return;
         }
         switch (exchange.getRequestURI().getPath()) {
-            case "/" -> handleHome(exchange, project);
-            case "/api/analyze" -> handleAnalyze(exchange, project);
-            case "/report" -> handleReport(exchange, project);
-            default -> respond(exchange, 404, "text/plain; charset=utf-8", "Not found.");
+            case "/" ->
+                handleHome(exchange, project);
+            case "/api/v1/scan" ->
+                handleAnalyze(exchange, project);
+            case "/dashboard" ->
+                handleReport(exchange, dashboardCache);
+            case "/api/v1/health" ->
+                respond(exchange, 200, "application/json; charset=utf-8", "{\"status\":\"UP\"}");
+            default ->
+                respond(exchange, 404, "text/plain; charset=utf-8", "Not found.");
         }
     }
 
@@ -122,8 +130,8 @@ public final class WebServer {
                 <h2>Project</h2>
                 <p><code>%s</code></p>
                 <p>
-                <a class="btn" href="/api/analyze">JSON analysis</a>
-                <a class="btn" href="/report">HTML report</a>
+                <a class="btn" href="/api/v1/scan">JSON analysis</a>
+                <a class="btn" href="/dashboard">HTML report</a>
                 </p>
                 </div>
                 <div class="card">
@@ -148,10 +156,34 @@ public final class WebServer {
         }
     }
 
-    private static void handleReport(HttpExchange exchange, Path project) throws IOException {
+    // --- dashboard cache: avoids re-scanning on every page refresh ---
+    /** Maximum age of a cached dashboard result in milliseconds (5 minutes). */
+    private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
+
+    /** Each server owns its cache so embedded servers cannot leak results between projects. */
+    private static final class DashboardCache {
+        private final Path project;
+        private AnalysisResult result;
+        private long timestamp;
+
+        DashboardCache(Path project) {
+            this.project = project;
+        }
+
+        synchronized AnalysisResult get() throws IOException {
+            long now = System.currentTimeMillis();
+            if (result == null || (now - timestamp) > CACHE_TTL_MS) {
+                result = new ProjectAnalyzer().analyze(project);
+                timestamp = System.currentTimeMillis();
+            }
+            return result;
+        }
+    }
+
+    private static void handleReport(HttpExchange exchange, DashboardCache dashboardCache) throws IOException {
         Path temporaryReport = null;
         try {
-            AnalysisResult result = new ProjectAnalyzer().analyze(project);
+            AnalysisResult result = dashboardCache.get();
             temporaryReport = Files.createTempFile("cleancheck-web-report-", ".html");
             String path = new HtmlReportGenerator().generateStandalone(result, temporaryReport);
             String html = Files.readString(Path.of(path));
@@ -191,7 +223,10 @@ public final class WebServer {
                 .replace("'", "&#39;");
     }
 
-    /** Safe one-line detail for local server logs only (never returned to clients). */
+    /**
+     * Safe one-line detail for local server logs only (never returned to
+     * clients).
+     */
     private static String safeErrorDetail(Throwable ex) {
         if (ex == null) {
             return "unknown error";
@@ -207,8 +242,8 @@ public final class WebServer {
     }
 
     /**
-     * Accepts only loopback Host values: localhost, 127.0.0.1, ::1, and bracketed [::1],
-     * optionally with a numeric TCP port in 1–65535.
+     * Accepts only loopback Host values: localhost, 127.0.0.1, ::1, and
+     * bracketed [::1], optionally with a numeric TCP port in 1–65535.
      */
     private static boolean isLocalHost(String host) {
         if (host == null) {

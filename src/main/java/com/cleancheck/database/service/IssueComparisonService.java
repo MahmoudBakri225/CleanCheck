@@ -58,9 +58,9 @@ public class IssueComparisonService {
             }
             IssueData previousIssue = previousIssues.get(previousIndex);
             IssueData currentIssue = currentIssues.get(currentIndex);
-            if (!previousIssue.severity.equals(currentIssue.severity)) {
+            if (!previousIssue.severity().equals(currentIssue.severity())) {
                 outcome.changed.add(new IssueChange(previousIssue, currentIssue));
-            } else if (previousIssue.lineNumber == currentIssue.lineNumber) {
+            } else if (previousIssue.lineNumber() == currentIssue.lineNumber()) {
                 outcome.unchanged++;
             } else if (isFileWideShift(previousIssue, currentIssue, fileLineShift)) {
                 outcome.unchanged++;
@@ -72,8 +72,8 @@ public class IssueComparisonService {
 
     /** A line difference equal to the file-wide shift is not a real move (a line was inserted above). */
     private static boolean isFileWideShift(IssueData previousIssue, IssueData currentIssue, Map<String, Integer> fileLineShift) {
-        Integer detectedShift = fileLineShift.get(previousIssue.fileName);
-        return detectedShift != null && currentIssue.lineNumber - previousIssue.lineNumber == detectedShift;
+        Integer detectedShift = fileLineShift.get(previousIssue.fileName());
+        return detectedShift != null && currentIssue.lineNumber() - previousIssue.lineNumber() == detectedShift;
     }
 
     /** Steps 4-5: unmatched previous issues are resolved, unmatched current issues are new. */
@@ -88,7 +88,7 @@ public class IssueComparisonService {
             if (!currentMatched[currentIndex]) {
                 IssueData currentIssue = currentIssues.get(currentIndex);
                 outcome.added.add(currentIssue);
-                if ("CRITICAL".equalsIgnoreCase(currentIssue.severity)) {
+                if ("CRITICAL".equalsIgnoreCase(currentIssue.severity())) {
                     outcome.newCritical++;
                 }
             }
@@ -122,7 +122,7 @@ public class IssueComparisonService {
         ConsoleOutput.out().println();
         ConsoleOutput.out().println("NEW ISSUES");
         for (IssueData issue : newIssues) {
-            ConsoleOutput.out().println(issue.fileName + " | " + issue.ruleName + " | Line " + issue.lineNumber + " | " + issue.message);
+            ConsoleOutput.out().println(issue.fileName() + " | " + issue.ruleName() + " | Line " + issue.lineNumber() + " | " + issue.message());
         }
     }
 
@@ -133,8 +133,8 @@ public class IssueComparisonService {
         ConsoleOutput.out().println();
         ConsoleOutput.out().println("MOVED ISSUES");
         for (IssueChange change : movedIssues) {
-            ConsoleOutput.out().println(change.previousIssue.fileName + " | " + change.previousIssue.ruleName + " | Line "
-                    + change.previousIssue.lineNumber + " -> " + change.currentIssue.lineNumber + " | " + change.currentIssue.message);
+            ConsoleOutput.out().println(change.previousIssue.fileName() + " | " + change.previousIssue.ruleName() + " | Line "
+                    + change.previousIssue.lineNumber() + " -> " + change.currentIssue.lineNumber() + " | " + change.currentIssue.message());
         }
     }
 
@@ -145,9 +145,9 @@ public class IssueComparisonService {
         ConsoleOutput.out().println();
         ConsoleOutput.out().println("CHANGED ISSUES");
         for (IssueChange change : changedIssues) {
-            ConsoleOutput.out().println(change.previousIssue.fileName + " | " + change.previousIssue.ruleName + " | Line "
-                    + change.currentIssue.lineNumber + " | Severity " + change.previousIssue.severity + " -> "
-                    + change.currentIssue.severity + " | " + change.currentIssue.message);
+            ConsoleOutput.out().println(change.previousIssue.fileName() + " | " + change.previousIssue.ruleName() + " | Line "
+                    + change.currentIssue.lineNumber() + " | Severity " + change.previousIssue.severity() + " -> "
+                    + change.currentIssue.severity() + " | " + change.currentIssue.message());
         }
     }
 

@@ -17,6 +17,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.SelectionMode;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.input.MouseButton;
@@ -171,15 +172,24 @@ final class IssuesWorkspace {
         left.setStyle(GuiTheme.cardStyle());
 
         // ---- right: detail
-        VBox right = createDetailsPanel();
+        // The details card is taller than many screens (code view, explanation,
+        // impact, stepper, Apply Fix / Rollback buttons), so it scrolls on its own.
+        ScrollPane right = new ScrollPane(createDetailsPanel());
+        right.setFitToWidth(true);
+        right.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        right.setStyle("-fx-background-color: transparent; -fx-background: transparent;");
         HBox.setHgrow(right, Priority.ALWAYS);
 
         HBox body = new HBox(18, left, right);
         body.setAlignment(Pos.TOP_LEFT);
-        left.setPrefHeight(760);
-        left.setMinHeight(520);
+        left.setMinHeight(420);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        VBox.setVgrow(body, Priority.ALWAYS);
+        VBox.setVgrow(left, Priority.ALWAYS);
 
         VBox page = pageBox();
+        page.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        VBox.setVgrow(page, Priority.ALWAYS);
         page.getChildren().addAll(header, body);
         return page;
     }
@@ -356,9 +366,51 @@ final class IssuesWorkspace {
         verificationLabel.setWrapText(true);
         verificationLabel.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 12px;");
 
+        Button fixAllButton = button("⚡  Fix All Auto-Fixable", "#7C3AED");
+        fixAllButton.setPrefHeight(44);
+        fixAllButton.setTooltip(new javafx.scene.control.Tooltip(
+                "Apply auto-fixes to all auto-fixable issues in one pass.\n"
+                + "A confirmation dialog will appear before any file is changed."));
+        fixAllButton.setOnAction(e -> {
+            long fixableCount = allIssues.stream()
+                    .filter(r -> !"Fixed".equalsIgnoreCase(r.getStatus()) && r.isAutoFixable())
+                    .count();
+            if (fixableCount == 0) {
+                javafx.scene.control.Alert info = new javafx.scene.control.Alert(
+                        javafx.scene.control.Alert.AlertType.INFORMATION);
+                info.setTitle("Nothing to Fix");
+                info.setHeaderText("No auto-fixable issues found.");
+                info.setContentText("Either all issues need manual review, or they have already been fixed.");
+                info.showAndWait();
+                return;
+            }
+            javafx.scene.control.Alert confirm = new javafx.scene.control.Alert(
+                    javafx.scene.control.Alert.AlertType.CONFIRMATION);
+            confirm.setTitle("Bulk Auto-Fix");
+            confirm.setHeaderText("Apply " + fixableCount + " automatic fix" + (fixableCount == 1 ? "" : "es") + "?");
+            confirm.setContentText(
+                    "CleanCheck will apply fixes to " + fixableCount + " issue"
+                    + (fixableCount == 1 ? "" : "s") + " across your project.\n\n"
+                    + "⚠  Each file is backed up before it is changed.\n"
+                    + "   Use 'Rollback Last Fix' to undo the most recent change.\n\n"
+                    + "Continue?"
+            );
+            java.util.Optional<javafx.scene.control.ButtonType> answer = confirm.showAndWait();
+            if (answer.isEmpty() || answer.get() != javafx.scene.control.ButtonType.OK) {
+                return;
+            }
+            // apply one at a time — reuses the existing single-fix flow
+            allIssues.stream()
+                    .filter(r -> !"Fixed".equalsIgnoreCase(r.getStatus()) && r.isAutoFixable())
+                    .forEach(r -> {
+                        issuesTable.getSelectionModel().select(r);
+                        onApplyFix.run();
+                    });
+        });
+
         Region bsp = new Region();
         HBox.setHgrow(bsp, Priority.ALWAYS);
-        HBox actions = new HBox(12, applyFixButton, bsp, rollbackFixButton);
+        HBox actions = new HBox(12, applyFixButton, fixAllButton, bsp, rollbackFixButton);
         actions.setAlignment(Pos.CENTER_LEFT);
 
         VBox panel = new VBox(

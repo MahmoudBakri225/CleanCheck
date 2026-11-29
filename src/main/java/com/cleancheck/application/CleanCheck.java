@@ -130,7 +130,8 @@ public class CleanCheck {
 
             final ProjectAnalyzer analyzer = new ProjectAnalyzer();
 
-            AnalysisResult initialAnalysis = analyzer.analyze(projectPath);
+            AnalysisResult initialAnalysis = analyzer.analyze(projectPath, (msg, pct) ->
+                    ConsoleOutput.out().printf("[%.0f%%] %s%n", pct * 100, msg));
             List<Path> javaFiles = initialAnalysis.javaFiles();
             List<Warning> initialWarnings = new ArrayList<>(initialAnalysis.warnings());
 

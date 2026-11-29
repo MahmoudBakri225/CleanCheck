@@ -1,6 +1,7 @@
 package com.cleancheck.rules;
 
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
 import com.cleancheck.analysis.Warning;
@@ -10,6 +11,17 @@ import java.util.List;
 
 /** A class that overrides equals(Object) without hashCode() (or the other way round). */
 public class EqualsHashCodeRule implements Rule {
+
+    /** "return this == other;" behaves like Object.equals, so the inherited hashCode() still matches. */
+    private static boolean isIdentity(MethodDeclaration equals) {
+        String other = equals.getParameter(0).getNameAsString();
+        return equals.getBody()
+                .filter(body -> body.getStatements().size() == 1)
+                .map(body -> body.getStatement(0).toString())
+                .filter(text -> text.equals("return this == " + other + ";")
+                        || text.equals("return " + other + " == this;"))
+                .isPresent();
+    }
 
     @Override
     public String getName() {
@@ -34,7 +46,7 @@ public class EqualsHashCodeRule implements Rule {
                         .filter(m -> m.getNameAsString().equals("hashCode") && m.getParameters().isEmpty())
                         .findFirst();
 
-                if (equals.isPresent() && hashCode.isEmpty()) {
+                if (equals.isPresent() && hashCode.isEmpty() && !isIdentity(equals.get())) {
                     warnings.add(new Warning(
                             fileName,
                             JavaAst.line(equals.get()),
