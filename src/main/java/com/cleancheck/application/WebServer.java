@@ -1,5 +1,15 @@
 package com.cleancheck.application;
 
+import com.cleancheck.analysis.Warning;
+import com.cleancheck.database.DatabaseInitializer;
+import com.cleancheck.database.DatabaseConnection;
+import com.cleancheck.database.repository.IssueRepository;
+import com.cleancheck.database.service.IssueData;
+import com.cleancheck.database.service.IssueComparisonService;
+import com.cleancheck.database.repository.ProjectRepository;
+import com.cleancheck.database.repository.ScanRepository;
+import com.cleancheck.database.service.ScanPersistenceService;
+import com.cleancheck.quality.QualityScore;
 import com.cleancheck.report.HtmlReportGenerator;
 import com.cleancheck.report.JsonReportExporter;
 import com.sun.net.httpserver.HttpExchange;
@@ -11,6 +21,12 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -43,6 +59,7 @@ public final class WebServer {
         System.out.println("CleanCheck Web UI: http://127.0.0.1:" + actualPort + "/");
         System.out.println("Project: " + defaultProject);
         System.out.println("API:     http://127.0.0.1:" + actualPort + "/api/v1/scan");
+        System.out.println("New scan: POST http://127.0.0.1:" + actualPort + "/api/v1/scans");
         System.out.println("Health:  http://127.0.0.1:" + actualPort + "/api/v1/health");
         System.out.println("Report:  http://127.0.0.1:" + actualPort + "/dashboard");
     }
@@ -88,12 +105,48 @@ public final class WebServer {
             respond(exchange, 403, "text/plain; charset=utf-8", "Only local Host values are accepted.");
             return;
         }
-        if (!exchange.getRequestMethod().equals("GET")) {
+        String requestPath = exchange.getRequestURI().getPath();
+        String requestMethod = exchange.getRequestMethod();
+        if ("/api/v1/scans".equals(requestPath)) {
+            if (!"POST".equals(requestMethod)) {
+                exchange.getResponseHeaders().set("Allow", "POST");
+                respond(exchange, 405, "text/plain; charset=utf-8", "Method not allowed.");
+                return;
+            }
+            handleCreateScan(exchange, project);
+            return;
+        }
+        if (requestPath.startsWith("/api/v1/projects/") && requestPath.endsWith("/baseline")) {
+            String projectId = requestPath.substring("/api/v1/projects/".length(), requestPath.length() - "/baseline".length());
+            if ("GET".equals(requestMethod)) {
+                handleGetProjectBaseline(exchange, projectId);
+            } else if ("PUT".equals(requestMethod)) {
+                handleSetProjectBaseline(exchange, projectId);
+            } else {
+                exchange.getResponseHeaders().set("Allow", "GET, PUT");
+                respond(exchange, 405, "text/plain; charset=utf-8", "Method not allowed.");
+            }
+            return;
+        }
+        if (!"GET".equals(requestMethod)) {
             exchange.getResponseHeaders().set("Allow", "GET");
             respond(exchange, 405, "text/plain; charset=utf-8", "Method not allowed.");
             return;
         }
-        switch (exchange.getRequestURI().getPath()) {
+        if (requestPath.startsWith("/api/v1/scans/compare/")) {
+            handleCompareScans(exchange, requestPath.substring("/api/v1/scans/compare/".length()));
+            return;
+        }
+        if (requestPath.startsWith("/api/v1/scans/")) {
+            handleGetScan(exchange, requestPath.substring("/api/v1/scans/".length()));
+            return;
+        }
+        if (requestPath.startsWith("/api/v1/projects/") && requestPath.endsWith("/scans")) {
+            String projectId = requestPath.substring("/api/v1/projects/".length(), requestPath.length() - "/scans".length());
+            handleProjectScanHistory(exchange, projectId);
+            return;
+        }
+        switch (requestPath) {
             case "/" ->
                 handleHome(exchange, project);
             case "/api/v1/scan" ->
@@ -154,6 +207,367 @@ public final class WebServer {
             respond(exchange, 500, "application/json; charset=utf-8",
                     "{\"error\":" + quote("Analysis failed. See server log for details.") + "}");
         }
+    }
+
+    private static void handleCreateScan(HttpExchange exchange, Path project) throws IOException {
+        try {
+            AnalysisResult result = new ProjectAnalyzer().analyze(project);
+            QualityScore quality = new QualityScore();
+            List<Warning> findings = result.warnings();
+
+            DatabaseInitializer.initializeDatabase();
+            String projectName = project.getFileName() == null ? "CleanCheck" : project.getFileName().toString();
+            int projectId = new ProjectRepository().saveProject(projectName, project.toString());
+            int scanId = new ScanPersistenceService().save(
+                    projectId,
+                    quality.calculate(findings, result.totalSourceLines()),
+                    findings.size(),
+                    quality.countCritical(findings),
+                    quality.countWarnings(findings),
+                    quality.countInfo(findings),
+                    findings);
+
+            String json = addScanMetadata(JsonReportExporter.toJson(result), projectId, scanId, findings.size());
+            respond(exchange, 201, "application/json; charset=utf-8", json);
+        } catch (Exception ex) {
+            System.err.println("CleanCheck Web scan persistence failed: " + safeErrorDetail(ex));
+            respond(exchange, 500, "application/json; charset=utf-8",
+                    "{\"error\":" + quote("Scan could not be analyzed or saved.") + "}");
+        }
+    }
+
+    private static String addScanMetadata(String analysisJson, int projectId, int scanId, int totalIssues) {
+        int objectEnd = analysisJson.lastIndexOf('}');
+        if (objectEnd < 0) {
+            throw new IllegalArgumentException("Analysis JSON is not an object.");
+        }
+        String analysis = analysisJson.substring(0, objectEnd).stripTrailing();
+        return analysis + ",\n  \"totalIssues\": " + totalIssues
+                + ",\n  \"projectId\": " + projectId
+                + ",\n  \"scanId\": " + scanId + "\n}\n";
+    }
+
+    private static void handleGetScan(HttpExchange exchange, String scanIdText) throws IOException {
+        final int scanId;
+        try {
+            if (scanIdText.isBlank() || !scanIdText.chars().allMatch(Character::isDigit)) {
+                throw new NumberFormatException("Scan ID must contain digits only.");
+            }
+            scanId = Integer.parseInt(scanIdText);
+            if (scanId < 1) {
+                throw new NumberFormatException("Scan ID must be positive.");
+            }
+        } catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Scan ID must be a positive integer.\"}");
+            return;
+        }
+
+        String sql = """
+                SELECT s.ScanId, s.ProjectId, p.ProjectName, p.ProjectPath, s.ScanDate,
+                       s.QualityScore, s.TotalIssues, s.CriticalCount, s.WarningCount, s.InfoCount
+                FROM Scan s JOIN Project p ON p.ProjectId = s.ProjectId
+                WHERE s.ScanId = ?
+                """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, scanId);
+            try (ResultSet row = statement.executeQuery()) {
+                if (!row.next()) {
+                    respond(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"Scan not found.\"}");
+                    return;
+                }
+                StringBuilder json = new StringBuilder("{\n")
+                        .append("  \"scanId\": ").append(row.getInt("ScanId")).append(",\n")
+                        .append("  \"projectId\": ").append(row.getInt("ProjectId")).append(",\n")
+                        .append("  \"projectName\": ").append(quote(row.getString("ProjectName"))).append(",\n")
+                        .append("  \"projectPath\": ").append(quote(row.getString("ProjectPath"))).append(",\n")
+                        .append("  \"scanDate\": ").append(quote(row.getString("ScanDate"))).append(",\n")
+                        .append("  \"score\": ").append(row.getInt("QualityScore")).append(",\n")
+                        .append("  \"totalIssues\": ").append(row.getInt("TotalIssues")).append(",\n")
+                        .append("  \"critical\": ").append(row.getInt("CriticalCount")).append(",\n")
+                        .append("  \"warning\": ").append(row.getInt("WarningCount")).append(",\n")
+                        .append("  \"info\": ").append(row.getInt("InfoCount")).append(",\n")
+                        .append("  \"issues\": [");
+                List<IssueData> issues = new IssueRepository().findByScan(scanId);
+                for (int i = 0; i < issues.size(); i++) {
+                    IssueData issue = issues.get(i);
+                    json.append(i == 0 ? "\n" : ",\n")
+                            .append("    {\"file\": ").append(quote(issue.fileName()))
+                            .append(", \"line\": ").append(issue.lineNumber())
+                            .append(", \"rule\": ").append(quote(issue.ruleName()))
+                            .append(", \"severity\": ").append(quote(issue.severity()))
+                            .append(", \"message\": ").append(quote(issue.message()))
+                            .append(", \"suggestion\": ").append(quote(issue.suggestion())).append("}");
+                }
+                json.append(issues.isEmpty() ? "]\n}\n" : "\n  ]\n}\n");
+                respond(exchange, 200, "application/json; charset=utf-8", json.toString());
+            }
+        } catch (Exception ex) {
+            System.err.println("CleanCheck Web scan lookup failed: " + safeErrorDetail(ex));
+            respond(exchange, 500, "application/json; charset=utf-8", "{\"error\":\"Scan could not be loaded.\"}");
+        }
+    }
+
+    private static void handleProjectScanHistory(HttpExchange exchange, String projectIdText) throws IOException {
+        final int projectId;
+        try {
+            if (projectIdText.isBlank() || !projectIdText.chars().allMatch(Character::isDigit)) {
+                throw new NumberFormatException("Project ID must contain digits only.");
+            }
+            projectId = Integer.parseInt(projectIdText);
+            if (projectId < 1) {
+                throw new NumberFormatException("Project ID must be positive.");
+            }
+        } catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Project ID must be a positive integer.\"}");
+            return;
+        }
+
+        String projectSql = "SELECT ProjectName FROM Project WHERE ProjectId = ?";
+        String scansSql = """
+                SELECT ScanId, ScanDate, QualityScore, TotalIssues, CriticalCount, WarningCount, InfoCount
+                FROM Scan WHERE ProjectId = ? ORDER BY ScanId DESC
+                """;
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            String projectName;
+            try (PreparedStatement projectStatement = connection.prepareStatement(projectSql)) {
+                projectStatement.setInt(1, projectId);
+                try (ResultSet projectRow = projectStatement.executeQuery()) {
+                    if (!projectRow.next()) {
+                        respond(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"Project not found.\"}");
+                        return;
+                    }
+                    projectName = projectRow.getString("ProjectName");
+                }
+            }
+
+            StringBuilder json = new StringBuilder("{\n")
+                    .append("  \"projectId\": ").append(projectId).append(",\n")
+                    .append("  \"projectName\": ").append(quote(projectName)).append(",\n")
+                    .append("  \"scans\": [");
+            try (PreparedStatement scansStatement = connection.prepareStatement(scansSql)) {
+                scansStatement.setInt(1, projectId);
+                try (ResultSet scans = scansStatement.executeQuery()) {
+                    boolean first = true;
+                    while (scans.next()) {
+                        json.append(first ? "\n" : ",\n");
+                        first = false;
+                        json.append("    {\"scanId\": ").append(scans.getInt("ScanId"))
+                                .append(", \"scanDate\": ").append(quote(scans.getString("ScanDate")))
+                                .append(", \"score\": ").append(scans.getInt("QualityScore"))
+                                .append(", \"totalIssues\": ").append(scans.getInt("TotalIssues"))
+                                .append(", \"critical\": ").append(scans.getInt("CriticalCount"))
+                                .append(", \"warning\": ").append(scans.getInt("WarningCount"))
+                                .append(", \"info\": ").append(scans.getInt("InfoCount")).append("}");
+                    }
+                    json.append(first ? "]\n}\n" : "\n  ]\n}\n");
+                }
+            }
+            respond(exchange, 200, "application/json; charset=utf-8", json.toString());
+        } catch (Exception ex) {
+            System.err.println("CleanCheck Web scan history lookup failed: " + safeErrorDetail(ex));
+            respond(exchange, 500, "application/json; charset=utf-8", "{\"error\":\"Scan history could not be loaded.\"}");
+        }
+    }
+
+    private static void handleGetProjectBaseline(HttpExchange exchange, String projectIdText) throws IOException {
+        final int projectId;
+        try {
+            projectId = parsePositiveId(projectIdText);
+        } catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Project ID must be a positive integer.\"}");
+            return;
+        }
+        String projectSql = "SELECT ProjectName FROM Project WHERE ProjectId = ?";
+        String baselineSql = """
+                SELECT b.ScanId, s.ScanDate, s.QualityScore, s.TotalIssues
+                FROM Baseline b JOIN Scan s ON s.ScanId = b.ScanId
+                WHERE b.ProjectId = ?
+                """;
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            String projectName;
+            try (PreparedStatement statement = connection.prepareStatement(projectSql)) {
+                statement.setInt(1, projectId);
+                try (ResultSet row = statement.executeQuery()) {
+                    if (!row.next()) {
+                        respond(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"Project not found.\"}");
+                        return;
+                    }
+                    projectName = row.getString("ProjectName");
+                }
+            }
+            String json;
+            try (PreparedStatement statement = connection.prepareStatement(baselineSql)) {
+                statement.setInt(1, projectId);
+                try (ResultSet row = statement.executeQuery()) {
+                    if (row.next()) {
+                        json = """
+                                {
+                                  "projectId": %d,
+                                  "projectName": %s,
+                                  "baseline": {
+                                    "scanId": %d,
+                                    "scanDate": %s,
+                                    "score": %d,
+                                    "totalIssues": %d
+                                  }
+                                }
+                                """.formatted(projectId, quote(projectName), row.getInt("ScanId"),
+                                quote(row.getString("ScanDate")), row.getInt("QualityScore"), row.getInt("TotalIssues"));
+                    } else {
+                        json = """
+                                {
+                                  "projectId": %d,
+                                  "projectName": %s,
+                                  "baseline": null
+                                }
+                                """.formatted(projectId, quote(projectName));
+                    }
+                }
+            }
+            respond(exchange, 200, "application/json; charset=utf-8", json);
+        } catch (Exception ex) {
+            System.err.println("CleanCheck Web baseline lookup failed: " + safeErrorDetail(ex));
+            respond(exchange, 500, "application/json; charset=utf-8", "{\"error\":\"Project baseline could not be loaded.\"}");
+        }
+    }
+
+    private static void handleSetProjectBaseline(HttpExchange exchange, String projectIdText) throws IOException {
+        final int projectId;
+        try {
+            projectId = parsePositiveId(projectIdText);
+        } catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Project ID must be a positive integer.\"}");
+            return;
+        }
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json")) {
+            respond(exchange, 415, "application/json; charset=utf-8", "{\"error\":\"Content-Type must be application/json.\"}");
+            return;
+        }
+
+        byte[] body = exchange.getRequestBody().readNBytes(4097);
+        if (body.length > 4096) {
+            respond(exchange, 413, "application/json; charset=utf-8", "{\"error\":\"Request body is too large.\"}");
+            return;
+        }
+        Matcher matcher = Pattern.compile("\\\"scanId\\\"\\s*:\\s*(\\d+)").matcher(new String(body, StandardCharsets.UTF_8));
+        if (!matcher.find()) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"JSON body must include a positive scanId.\"}");
+            return;
+        }
+        String scanIdText = matcher.group(1);
+        if (matcher.find()) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"JSON body must include scanId only once.\"}");
+            return;
+        }
+        final int scanId;
+        try {
+            scanId = parsePositiveId(scanIdText);
+        } catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"scanId must be a positive integer.\"}");
+            return;
+        }
+        if (!new ScanRepository().setBaseline(projectId, scanId)) {
+            respond(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"Project or scan not found for this project.\"}");
+            return;
+        }
+        respond(exchange, 200, "application/json; charset=utf-8",
+                "{\"projectId\":" + projectId + ",\"baselineScanId\":" + scanId + ",\"updated\":true}");
+    }
+
+    private record StoredScan(int scanId, int projectId, int score, int totalIssues,
+                              int critical, int warning, int info) {
+    }
+
+    private static void handleCompareScans(HttpExchange exchange, String idsText) throws IOException {
+        String[] ids = idsText.split("/", -1);
+        if (ids.length != 2) {
+            respond(exchange, 400, "application/json; charset=utf-8",
+                    "{\"error\":\"Use /api/v1/scans/compare/{previousScanId}/{currentScanId}.\"}");
+            return;
+        }
+        final int previousId;
+        final int currentId;
+        try {
+            previousId = parsePositiveId(ids[0]);
+            currentId = parsePositiveId(ids[1]);
+            if (previousId == currentId) {
+                throw new NumberFormatException("Scan IDs must be different.");
+            }
+        } catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8",
+                    "{\"error\":\"Provide two different positive scan IDs.\"}");
+            return;
+        }
+
+        String sql = """
+                SELECT ScanId, ProjectId, QualityScore, TotalIssues, CriticalCount, WarningCount, InfoCount
+                FROM Scan WHERE ScanId IN (?, ?)
+                """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, previousId);
+            statement.setInt(2, currentId);
+            StoredScan previous = null;
+            StoredScan current = null;
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    StoredScan scan = new StoredScan(rows.getInt("ScanId"), rows.getInt("ProjectId"),
+                            rows.getInt("QualityScore"), rows.getInt("TotalIssues"),
+                            rows.getInt("CriticalCount"), rows.getInt("WarningCount"), rows.getInt("InfoCount"));
+                    if (scan.scanId() == previousId) previous = scan;
+                    if (scan.scanId() == currentId) current = scan;
+                }
+            }
+            if (previous == null || current == null) {
+                respond(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"One or both scans were not found.\"}");
+                return;
+            }
+            if (previous.projectId() != current.projectId()) {
+                respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Scans must belong to the same project.\"}");
+                return;
+            }
+
+            IssueComparisonService.ComparisonResult changes =
+                    new IssueComparisonService().compareScans(previousId, currentId);
+            String json = """
+                    {
+                      "projectId": %d,
+                      "previousScanId": %d,
+                      "currentScanId": %d,
+                      "scoreChange": %d,
+                      "totalIssuesChange": %d,
+                      "criticalChange": %d,
+                      "warningChange": %d,
+                      "infoChange": %d,
+                      "newIssues": %d,
+                      "resolvedIssues": %d,
+                      "unchangedIssues": %d,
+                      "movedIssues": %d,
+                      "changedIssues": %d,
+                      "newCriticalIssues": %d
+                    }
+                    """.formatted(previous.projectId(), previousId, currentId,
+                    current.score() - previous.score(), current.totalIssues() - previous.totalIssues(),
+                    current.critical() - previous.critical(), current.warning() - previous.warning(),
+                    current.info() - previous.info(), changes.getNewIssues(), changes.getResolvedIssues(),
+                    changes.getUnchangedIssues(), changes.getMovedIssues(), changes.getChangedIssues(),
+                    changes.getNewCriticalIssues());
+            respond(exchange, 200, "application/json; charset=utf-8", json);
+        } catch (Exception ex) {
+            System.err.println("CleanCheck Web scan comparison failed: " + safeErrorDetail(ex));
+            respond(exchange, 500, "application/json; charset=utf-8", "{\"error\":\"Scans could not be compared.\"}");
+        }
+    }
+
+    private static int parsePositiveId(String text) {
+        if (text == null || text.isBlank() || !text.chars().allMatch(Character::isDigit)) {
+            throw new NumberFormatException("ID must contain digits only.");
+        }
+        int id = Integer.parseInt(text);
+        if (id < 1) throw new NumberFormatException("ID must be positive.");
+        return id;
     }
 
     // --- dashboard cache: avoids re-scanning on every page refresh ---

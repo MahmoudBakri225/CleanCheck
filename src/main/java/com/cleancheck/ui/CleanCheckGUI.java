@@ -110,7 +110,7 @@ public class CleanCheckGUI extends Application {
     private Label projectLabel;
     private Label statusLabel;
 
-    private final RecentProjects recentProjects = RecentProjects.standard();
+    private final RecentProjects recentProjects;
     private HomePage homePage;
     private AnalyzePage analyzePage;
     private final IssueExplanationPanel explanation = new IssueExplanationPanel();
@@ -135,6 +135,15 @@ public class CleanCheckGUI extends Application {
     private IssuesWorkspace issues;
     private FixCoordinator fix;
     private AnalysisCoordinator analysis;
+
+    public CleanCheckGUI() {
+        this(RecentProjects.standard());
+    }
+
+    /** Package-private injection point for isolated UI automation tests. */
+    CleanCheckGUI(RecentProjects recentProjects) {
+        this.recentProjects = java.util.Objects.requireNonNull(recentProjects);
+    }
 
 
     // =========================================================

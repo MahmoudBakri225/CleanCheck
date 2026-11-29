@@ -37,6 +37,13 @@ public final class DatabaseConnection {
             // Mild concurrency help without embedding query parameters in the path.
             properties.setProperty("busy_timeout", "5000");
 
+            // Explicit loading also works when launched through Maven's exec classloader,
+            // where JDBC service auto-discovery may not see sqlite-jdbc's provider.
+            try {
+                Class.forName("org.sqlite.JDBC", true, DatabaseConnection.class.getClassLoader());
+            } catch (ClassNotFoundException driverMissing) {
+                throw new SQLException("SQLite JDBC driver is missing from the runtime classpath.", driverMissing);
+            }
             Connection connection = DriverManager.getConnection(url, properties);
             try (Statement statement = connection.createStatement()) {
                 statement.execute("PRAGMA foreign_keys = ON");

@@ -214,16 +214,6 @@ final class FixCoordinator {
         }
 
         if (fix.applied()) {
-            Path previousBackup = lastFixBackup;
-            Path previousProjectRoot = lastFixProjectRoot;
-            if (previousBackup != null && previousProjectRoot != null) {
-                try {
-                    FixVerificationService.discardBackup(previousProjectRoot, previousBackup);
-                } catch (IOException cleanupFailure) {
-                    host.setStatus("The previous rollback snapshot could not be cleaned up: "
-                            + cleanupFailure.getMessage(), WARNING);
-                }
-            }
             lastFixBackup = fix.backup();
             lastFixProjectRoot = host.projectPath().toAbsolutePath().normalize();
             lastFixedSource = execution.javaFile().toAbsolutePath().normalize();
@@ -236,7 +226,13 @@ final class FixCoordinator {
                     lastFixProjectRoot, lastFixedSource, fileName, rule, issueLine);
             fixHistory.addFirst(snap);
             if (fixHistory.size() > MAX_HISTORY) {
-                fixHistory.removeLast();
+                FixSnapshot expired = fixHistory.removeLast();
+                try {
+                    FixVerificationService.discardBackup(expired.projectRoot(), expired.backup());
+                } catch (IOException cleanupFailure) {
+                    host.setStatus("The oldest rollback snapshot could not be cleaned up: "
+                            + cleanupFailure.getMessage(), WARNING);
+                }
             }
             updateRollbackAvailability();
 
@@ -274,31 +270,29 @@ final class FixCoordinator {
             host.setStatus("Wait for the current operation to finish before rolling back.", WARNING);
             return;
         }
-        if (lastFixBackup == null || lastFixedSource == null || host.projectPath() == null) {
+        FixSnapshot currentFix = fixHistory.peekFirst();
+        if (currentFix == null || host.projectPath() == null) {
             host.showAlert("Rollback", Alert.AlertType.WARNING, "No rollback point is available.");
             return;
         }
-        if (!host.projectPath().toAbsolutePath().normalize().equals(lastFixProjectRoot)) {
+        if (!host.projectPath().toAbsolutePath().normalize().equals(currentFix.projectRoot())) {
             host.setStatus("Select the project where the last fix was applied before rolling it back.", WARNING);
             return;
         }
 
         try {
-            if (!java.nio.file.Files.isRegularFile(lastFixedSource)) {
+            if (!java.nio.file.Files.isRegularFile(currentFix.source())) {
                 host.showAlert("Rollback", Alert.AlertType.ERROR, "Original source file could not be found.");
                 return;
             }
 
-            Path rollbackPoint = lastFixBackup;
-            Path rollbackProject = lastFixProjectRoot;
-            FixVerificationService.restoreBackup(rollbackPoint, lastFixedSource);
-            lastFixBackup = null;
-            updateRollbackAvailability();
+            FixVerificationService.restoreBackup(currentFix.backup(), currentFix.source());
+            fixHistory.removeFirst();
 
             // Restore the issue status back to Open so the filter shows it again
-            String rolledBackFile = lastFixedFile;
-            String rolledBackRule = lastFixedRule;
-            int    rolledBackLine = lastFixedLine;
+            String rolledBackFile = currentFix.file();
+            String rolledBackRule = currentFix.rule();
+            int    rolledBackLine = currentFix.line();
             host.issues().resolvedIssues.removeIf(row ->
                     row.getFile().equals(rolledBackFile)
                     && row.getRule().equals(rolledBackRule)
@@ -319,25 +313,37 @@ final class FixCoordinator {
                 host.issues().issuesTable.refresh();
             }
 
-            // Refresh the dashboard counters to reflect the restored Open issue
-            host.dashboard().update(
-                    "",
-                    0,
-                    host.issues().allIssues,
-                    host.rootPane()
-            );
-
             host.issues().verificationLabel.setText(
-                    "Verification: Rollback completed. The original source was restored; run Analyze to confirm."
+                    "Verification: Rollback completed. Re-analyzing to refresh the dashboard."
             );
-            host.setStatus("Last fix rolled back. Issue is now Open again.", SUCCESS);
-            host.issues().loadCodePreview(lastFixedFile, String.valueOf(Math.max(1, lastFixedLine)));
+            host.setStatus("Rollback completed. Re-analyzing the project...", SUCCESS);
+            host.issues().loadCodePreview(rolledBackFile, String.valueOf(Math.max(1, rolledBackLine)));
+
+            // Point the button at the next older snapshot, if one remains.
+            FixSnapshot nextFix = fixHistory.peekFirst();
+            if (nextFix == null) {
+                lastFixBackup = null;
+                lastFixProjectRoot = null;
+                lastFixedSource = null;
+                lastFixedFile = null;
+                lastFixedRule = null;
+                lastFixedLine = -1;
+            } else {
+                lastFixBackup = nextFix.backup();
+                lastFixProjectRoot = nextFix.projectRoot();
+                lastFixedSource = nextFix.source();
+                lastFixedFile = nextFix.file();
+                lastFixedRule = nextFix.rule();
+                lastFixedLine = nextFix.line();
+            }
+            updateRollbackAvailability();
             try {
-                FixVerificationService.discardBackup(rollbackProject, rollbackPoint);
+                FixVerificationService.discardBackup(currentFix.projectRoot(), currentFix.backup());
             } catch (IOException cleanupFailure) {
                 host.setStatus("Rollback completed, but its temporary backup could not be removed: "
                         + cleanupFailure.getMessage(), WARNING);
             }
+            host.requestAnalysis();
         } catch (Exception ex) {
             host.showAlert("Rollback Error", Alert.AlertType.ERROR, ex.getMessage());
             host.setStatus("Rollback failed.", CRITICAL);
