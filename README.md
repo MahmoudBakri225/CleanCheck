@@ -858,7 +858,4 @@ security.rules.disabled=Information Leak,Insecure Random
 ---
 
 *CleanCheck — Offline-first Java static analysis for learning, reviewing, and tracking code quality.*
-<<<<<<< HEAD
-=======
 
->>>>>>> 885c8ca9492aac8342fc4dcfc11ae52cbfa52e5b
