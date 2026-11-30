@@ -20,11 +20,13 @@ class QualityScoreTest {
     }
 
     @Test
+    // Purpose: Checks that a project with no findings receives a perfect score.
     void perfectScore_noIssues() {
         assertEquals(100, new QualityScore().calculate(List.of(), 1000));
     }
 
     @Test
+    // Purpose: Checks that security findings reduce the score more than style findings.
     void securityRulesPenaliseMoreThanStyleRules() {
         QualityScore qs = new QualityScore();
         int styleScore    = qs.calculate(List.of(w("System Out", Severity.INFO)), 500);
@@ -34,6 +36,7 @@ class QualityScoreTest {
     }
 
     @Test
+    // Purpose: Checks that unusually many findings never push the score outside 0–100.
     void scoreClamped_between0and100() {
         List<Warning> manyIssues = new ArrayList<>();
         for (int i = 0; i < 200; i++) {
@@ -44,6 +47,7 @@ class QualityScoreTest {
     }
 
     @Test
+    // Purpose: Checks that similar issue density produces comparable scores for differently sized projects.
     void densityNormalisation_sameIssueDensity_similarScore() {
         QualityScore qs = new QualityScore();
         Warning issue = w("Empty Catch", Severity.WARNING);
@@ -54,21 +58,25 @@ class QualityScoreTest {
     }
 
     @Test
+    // Purpose: Checks the score-to-grade mapping for Excellent.
     void grade_excellent() {
         assertEquals("Excellent", new QualityScore().getRating(95));
     }
 
     @Test
+    // Purpose: Checks the score-to-grade mapping for Good.
     void grade_good() {
         assertEquals("Good", new QualityScore().getRating(80));
     }
 
     @Test
+    // Purpose: Checks the score-to-grade mapping for Fair.
     void grade_fair() {
         assertEquals("Fair", new QualityScore().getRating(60));
     }
 
     @Test
+    // Purpose: Checks the score-to-grade mapping for Poor.
     void grade_poor() {
         assertEquals("Poor", new QualityScore().getRating(30));
     }

@@ -58,6 +58,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * CleanCheck - Java Static Code Quality Analyzer
@@ -106,6 +107,8 @@ public class CleanCheckGUI extends Application {
 
     /** Result of the last Analyze run (with its baseline comparison); used by the Report export. */
     private volatile AnalysisResult lastAnalysis;
+    private Function<Stage, File> projectFolderPicker = this::showProjectFolderDialog;
+    private Function<Stage, File> reportTargetPicker = this::showReportSaveDialog;
     private final QualityHistoryPage historyPage = new QualityHistoryPage(() -> projectPath);
     private Label projectLabel;
     private Label statusLabel;
@@ -396,20 +399,7 @@ public class CleanCheckGUI extends Application {
             return;
         }
 
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Export HTML report");
-        chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("HTML report (*.html)", "*.html"),
-                new FileChooser.ExtensionFilter("JSON (*.json)", "*.json"),
-                new FileChooser.ExtensionFilter("SARIF for GitHub Code Scanning (*.sarif)", "*.sarif"),
-                new FileChooser.ExtensionFilter("CSV for spreadsheets (*.csv)", "*.csv")
-        );
-        String name = projectPath.getFileName() == null
-                ? "CleanCheck"
-                : projectPath.getFileName().toString();
-        chooser.setInitialFileName(name + "_Report.html");
-
-        File target = chooser.showSaveDialog(stage);
+        File target = reportTargetPicker.apply(stage);
         if (target == null) {
             return;
         }
@@ -433,6 +423,23 @@ public class CleanCheckGUI extends Application {
         });
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private File showReportSaveDialog(Stage stage) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export HTML report");
+        chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter("HTML report (*.html)", "*.html"),
+                new FileChooser.ExtensionFilter("JSON (*.json)", "*.json"),
+                new FileChooser.ExtensionFilter("SARIF for GitHub Code Scanning (*.sarif)", "*.sarif"),
+                new FileChooser.ExtensionFilter("CSV for spreadsheets (*.csv)", "*.csv")
+        );
+        String name = projectPath.getFileName() == null
+                ? "CleanCheck"
+                : projectPath.getFileName().toString();
+        chooser.setInitialFileName(name + "_Report.html");
+
+        return chooser.showSaveDialog(stage);
     }
 
     // =========================================================
@@ -581,22 +588,19 @@ public class CleanCheckGUI extends Application {
     private void chooseProject(
             Stage stage
     ) {
-
-        DirectoryChooser chooser
-                = new DirectoryChooser();
-
-        chooser.setTitle(
-                "Select Java Project"
-        );
-
-        File selected
-                = chooser.showDialog(stage);
+        File selected = projectFolderPicker.apply(stage);
 
         if (selected == null) {
             return;
         }
 
         openProject(selected.toPath());
+    }
+
+    private File showProjectFolderDialog(Stage stage) {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Select Java Project");
+        return chooser.showDialog(stage);
     }
 
     private void startAnalysis() {

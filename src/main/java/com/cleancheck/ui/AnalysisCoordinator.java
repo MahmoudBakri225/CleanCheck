@@ -173,7 +173,6 @@ final class AnalysisCoordinator {
                     AnalysisResult completedAnalysis = outcome[0] == null ? null : outcome[0].analysis();
                     autoFixCache = fixable;
                     parseIssues(result, completedAnalysis);
-                    verifyLastFixAfterAnalysis();
 
                     host.dashboard().update(
                             result,
@@ -191,6 +190,10 @@ final class AnalysisCoordinator {
                     if (!host.issues().allIssues.isEmpty()) {
                         host.issues().issuesTable.getSelectionModel().select(0);
                     }
+
+                    // Selecting the first finding refreshes the detail panel, including its verification text.
+                    // Publish the completed fix verification afterward so the result remains visible to the user.
+                    verifyLastFixAfterAnalysis();
 
                     if (outcome[0] == null || outcome[0].exitCode() != 0
                             || result.contains("ANALYSIS_STATUS : FAILED")) {

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,6 +30,7 @@ class SecurityRulesTest {
     // -------------------------------------------------------------------------
 
     @Test
+    // Purpose: Checks that building SQL with untrusted string concatenation is reported.
     void sqlInjection_stringConcatInQuery() {
         String src = """
                 import java.sql.*;
@@ -45,6 +47,7 @@ class SecurityRulesTest {
     }
 
     @Test
+    // Purpose: Checks that a parameterized PreparedStatement is accepted.
     void sqlInjection_preparedStatement_safe() {
         String src = """
                 import java.sql.*;
@@ -64,6 +67,7 @@ class SecurityRulesTest {
     // -------------------------------------------------------------------------
 
     @Test
+    // Purpose: Checks that a hardcoded non-empty password is reported.
     void hardcodedSecret_passwordField() {
         // A setter named "setPassword" with a real string literal must be flagged
         String src = "package test; class T { void init(Object ds) { ds.setPassword(\"hunter2\"); } }";
@@ -72,10 +76,31 @@ class SecurityRulesTest {
     }
 
     @Test
+    // Purpose: Checks that an empty password value is not treated as a hardcoded secret.
     void hardcodedSecret_emptyString_notFlagged() {
         // An empty string is clearly a placeholder — the rule should ignore it
         String src = "package test; class T { void init(Object ds) { ds.setPassword(\"\"); } }";
         assertTrue(runRule("Hardcoded Secret", src).isEmpty());
+    }
+
+    @Test
+    @DisplayName("[TC-023] Default XML parser is reported once as CWE-611")
+    void xxe_defaultParserIsReportedOncePerMethod() {
+        String source = """
+                import javax.xml.parsers.DocumentBuilderFactory;
+                class XmlReader {
+                    void read() throws Exception {
+                        DocumentBuilderFactory.newInstance().newDocumentBuilder();
+                    }
+                }
+                """;
+
+        List<Warning> findings = runRule("XML External Entity", source);
+
+        assertEquals(1, findings.size(), "A factory-to-builder chain should create one finding, not duplicates.");
+        assertEquals("XML External Entity", findings.getFirst().getRuleName());
+        assertEquals("CRITICAL", findings.getFirst().getSeverity().name());
+        assertTrue(findings.getFirst().getMessage().contains("CWE-611"));
     }
 
     // -------------------------------------------------------------------------
@@ -83,6 +108,7 @@ class SecurityRulesTest {
     // -------------------------------------------------------------------------
 
     @Test
+    // Purpose: Checks that the weak MD5 algorithm is reported.
     void weakCrypto_md5Detected() {
         String src = """
                 import java.security.*;
@@ -95,6 +121,7 @@ class SecurityRulesTest {
     }
 
     @Test
+    // Purpose: Checks that SHA-256 is accepted by the weak-cryptography rule.
     void weakCrypto_sha256_safe() {
         String src = """
                 import java.security.*;
@@ -111,6 +138,7 @@ class SecurityRulesTest {
     // -------------------------------------------------------------------------
 
     @Test
+    // Purpose: Checks that passing a variable to Runtime.exec is reported.
     void commandInjection_runtimeExec_withVar() {
         String src = """
                 class T {
@@ -128,6 +156,7 @@ class SecurityRulesTest {
     // -------------------------------------------------------------------------
 
     @Test
+    // Purpose: Checks that Java object deserialization from an input stream is reported.
     void unsafeDeserialization_objectInputStream() {
         String src = """
                 import java.io.*;
@@ -146,6 +175,7 @@ class SecurityRulesTest {
     // -------------------------------------------------------------------------
 
     @Test
+    // Purpose: Checks that printing a stack trace is reported as possible information leakage.
     void informationLeak_printStackTrace() {
         String src = """
                 class T {

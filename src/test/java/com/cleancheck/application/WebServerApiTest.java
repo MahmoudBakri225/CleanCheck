@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebServerApiTest {
@@ -60,6 +61,7 @@ class WebServerApiTest {
     }
 
     @Test
+    // Purpose: checks scan creation, SQLite persistence, history, baseline, and comparison in one API workflow.
     void postScanAnalyzesProjectPersistsScanAndReturnsIds() throws Exception {
         Files.writeString(project.resolve("Example.java"),
                 "class Example { String value = \"sample\"; }\n");
@@ -142,6 +144,7 @@ class WebServerApiTest {
     }
 
     @Test
+    // Purpose: verifies the health endpoint and the security headers returned to clients.
     void healthReturnsUpJsonAndSecurityHeaders() throws Exception {
         HttpResponse<String> response = get("/api/v1/health");
 
@@ -154,6 +157,22 @@ class WebServerApiTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("[TC-051] Local web server binds only to loopback")
+    void webServerBindsToLoopbackAddress() {
+        assertEquals("127.0.0.1", runningServer.server().getAddress().getAddress().getHostAddress());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("[TC-052] Occupied port returns a clear startup failure")
+    void occupiedWebServerPortIsRejected() {
+        int occupiedPort = runningServer.server().getAddress().getPort();
+        assertThrows(java.io.IOException.class, () -> WebServer.start(project, occupiedPort));
+        assertEquals(occupiedPort, runningServer.server().getAddress().getPort(),
+                "The existing server should remain bound after the collision.");
+    }
+
+    @Test
+    // Purpose: checks that the scan endpoint analyzes the configured project and responds with JSON.
     void scanReturnsJsonForSelectedProject() throws Exception {
         Files.writeString(project.resolve("Example.java"), "class Example { }\n");
 
@@ -166,6 +185,7 @@ class WebServerApiTest {
     }
 
     @Test
+    // Purpose: verifies the dashboard route returns an HTML page.
     void dashboardReturnsHtml() throws Exception {
         HttpResponse<String> response = get("/dashboard");
 
@@ -175,6 +195,7 @@ class WebServerApiTest {
     }
 
     @Test
+    // Purpose: checks that the home page links only to implemented routes and safely handles the project path.
     void homeLinksPointToImplementedRoutesAndEscapesProjectPath() throws Exception {
         HttpResponse<String> response = get("/");
 
@@ -186,6 +207,7 @@ class WebServerApiTest {
     }
 
     @Test
+    // Purpose: verifies an unknown URL returns a clear 404 response.
     void unknownRouteReturnsNotFound() throws Exception {
         HttpResponse<String> response = get("/no-such-route");
 
@@ -194,6 +216,7 @@ class WebServerApiTest {
     }
 
     @Test
+    // Purpose: ensures unsupported HTTP methods are rejected and the server advertises GET as allowed.
     void nonGetMethodReturnsMethodNotAllowed() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(baseUri.resolve("/api/v1/health"))
                 .timeout(Duration.ofSeconds(5))
@@ -207,6 +230,7 @@ class WebServerApiTest {
     }
 
     @Test
+    // Purpose: ensures internal analysis exceptions are hidden behind a safe error response.
     void failedAnalysisDoesNotExposeInternalExceptionDetails() throws Exception {
         runningServer.close();
         runningServer = WebServer.start(temporaryDirectory.resolve("missing-project"), 0);

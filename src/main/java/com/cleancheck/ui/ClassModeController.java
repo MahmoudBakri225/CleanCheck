@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -34,6 +35,7 @@ final class ClassModeController {
 
     private final Supplier<Stage> stageSupplier;
     private final BiConsumer<String, String> status;
+    private Function<Stage, File> classFolderPicker = this::showClassFolderDialog;
 
     private final VBox summaryBox = new VBox();
     private final VBox rankingBox = new VBox(8);
@@ -207,14 +209,17 @@ final class ClassModeController {
     // ------------------------------------------------------------------ actions
 
     private void chooseClassFolder() {
-        DirectoryChooser chooser = new DirectoryChooser();
-        chooser.setTitle("Select Class Folder");
-        Stage stage = stageSupplier.get();
-        File chosen = chooser.showDialog(stage);
+        File chosen = classFolderPicker.apply(stageSupplier.get());
         if (chosen != null) {
             classFolderPath = chosen.toPath();
             classFolderLabel.setText(FOLDER + chosen.getAbsolutePath());
         }
+    }
+
+    private File showClassFolderDialog(Stage stage) {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Select Class Folder");
+        return chooser.showDialog(stage);
     }
 
     private void analyzeClassFolder() {

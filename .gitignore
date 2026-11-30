@@ -1,1 +1,9 @@
 /target/
+/dist/*-SNAPSHOT.jar
+*.log
+*.db
+*.db-shm
+*.db-wal
+.idea/
+.vscode/
+*.iml

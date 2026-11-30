@@ -36,6 +36,7 @@ CleanCheck is **not an AI model, a database-backed application analyzer, or a re
 - [Report Formats](#report-formats)
 - [How to Build](#how-to-build)
 - [How to Run](#how-to-run)
+- [Testing](#testing)
 - [Configuration](#configuration)
 
 ---
@@ -123,7 +124,7 @@ The baseline is a reference scan, not a copy of the source tree. New scans are c
 | **Desktop GUI** | JavaFX dark-theme application with 10+ pages |
 | **Web Dashboard** | Built-in HTTP server on `127.0.0.1:8080` |
 | **CI-Runner Mode** | Quality-gate integration for automated pipelines |
-| **Cross-Platform JAR** | Single uber-JAR for Windows, Linux, and macOS (Intel + Apple Silicon) |
+| **Runnable JAR** | Application and runtime dependencies are packaged together for local use |
 
 ---
 
@@ -276,16 +277,16 @@ CleanCheck/
 ├── README.md                        ← This file
 ├── .gitignore
 ├── cleancheck.properties            ← Default rule thresholds
+├── CleanCheck_API_Testing.postman_collection.json ← Local API requests and checks
 │
 ├── dist/
-│   └── cleancheck-1.0.0-all-platforms.jar   ← Ready-to-run cross-platform JAR
+│   └── cleancheck-1.0.0-all-platforms.jar   ← Ready-to-run application JAR
 │
 ├── target/
 │   └── cleancheck.jar                ← Build output used by java -jar
 │
-├── docs/images/
-│   ├── screenshots/                  ← Application screenshots used above
-│   └── uml/                          ← Design diagrams used above
+├── docs/
+│   └── images/                       ← Screenshots and design diagrams
 │
 ├── src/
 │   └── main/java/com/cleancheck/
@@ -421,10 +422,14 @@ CleanCheck/
 │
 └── src/test/java/com/cleancheck/   ← JUnit 5 test sources
     ├── application/                ← Web server API tests
+    ├── config/                      ← Configuration tests
+    ├── database/                    ← SQLite persistence tests
     ├── fix/                        ← Verified-fix tests
     ├── quality/                    ← Score tests
+    ├── report/                     ← Report-export tests
     ├── rules/                      ← Quality-rule tests
-    └── security/                   ← Security-rule tests
+    ├── security/                   ← Security-rule tests
+    └── ui/automation/              ← JavaFX desktop automation tests
 ```
 
 ---
@@ -533,9 +538,15 @@ The built-in HTTP server binds **exclusively** to `127.0.0.1` (localhost only �
 | `GET` | `/` | HTML home page with project info and quick links | `text/html` |
 | `GET` | `/api/v1/health` | Health check | `{"status":"UP"}` |
 | `GET` | `/api/v1/scan` | Triggers a full project analysis and returns JSON results | `application/json` |
+| `POST` | `/api/v1/scans` | Runs a scan of the configured project and saves the result to local SQLite | `201` with the saved scan and its ID |
+| `GET` | `/api/v1/scans/{scanId}` | Reads a saved scan, including findings | `application/json`; `400` for an invalid ID, `404` if missing |
+| `GET` | `/api/v1/projects/{projectId}/scans` | Lists saved scans for a project, newest first | `application/json`; `400` for an invalid ID, `404` if missing |
+| `GET` | `/api/v1/projects/{projectId}/baseline` | Reads the project's selected baseline (may be `null`) | `application/json` |
+| `PUT` | `/api/v1/projects/{projectId}/baseline` | Sets the baseline; JSON body: `{"scanId": 20}` | `application/json`; updates local SQLite |
+| `GET` | `/api/v1/scans/compare/{previousScanId}/{currentScanId}` | Compares two saved scans and reports new, resolved, moved, and unchanged findings | `application/json` |
 | `GET` | `/dashboard` | Renders the full HTML analysis report | `text/html` |
 
-> **Security note:** The server rejects any `Host` header that is not a localhost value and returns `405 Method Not Allowed` for any non-GET request.
+The server accepts `POST` only on `/api/v1/scans`, and `PUT` only on the project baseline route. Other unsupported methods return `405 Method Not Allowed`. It rejects non-local `Host` headers and binds only to `127.0.0.1`.
 
 ### Thread Pool
 
@@ -544,11 +555,10 @@ The built-in HTTP server binds **exclusively** to `127.0.0.1` (localhost only �
 ### Start the Web Server
 
 ```bash
-java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
-     com.cleancheck.application.WebServer \
-     /path/to/your/java/project \
-     8080
-```
+mvn exec:java -Dexec.mainClass=com.cleancheck.application.WebServer "-Dexec.args=/path/to/your/java/project 8080"
+``` 
+
+Replace the sample path with the Java project folder to scan. Omit `8080` to use the default port. Start the command from the CleanCheck project folder.
 
 ---
 
@@ -626,7 +636,7 @@ The security catalog contains 10 built-in checks. They are heuristic source-patt
 # Standard build (current-platform JAR)
 mvn clean package
 
-# Cross-platform JAR (Windows + Linux + macOS Intel + macOS ARM)
+# Package the runnable JAR with the configured JavaFX native libraries
 mvn -Pall-platforms clean package
 
 # Output
@@ -662,12 +672,12 @@ java -jar dist/cleancheck-1.0.0-all-platforms.jar /path/to/java/project --analyz
 ### 4 · Web Server Mode
 
 ```bash
-java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
-     com.cleancheck.application.WebServer \
-     /path/to/java/project 8080
+mvn exec:java -Dexec.mainClass=com.cleancheck.application.WebServer "-Dexec.args=/path/to/java/project 8080"
 ```
 
 Then open: `http://localhost:8080`
+
+The Postman collection in the project root contains read-only checks and clearly marked requests that save a scan or change a baseline in the local database.
 
 ### 5 · CI Quality-Gate Mode
 
@@ -688,9 +698,20 @@ mvn javafx:run
 mvn exec:java -Dexec.mainClass=com.cleancheck.application.CleanCheck \
               -Dexec.args="/path/to/project"
 
-# Run tests
-mvn test
+# Run tests on Windows
+.\mvnw.cmd test
+
+# Run tests on macOS/Linux
+./mvnw test
 ```
+
+---
+
+## Testing
+
+The JUnit test code is organized in packages under `src/test/java/com/cleancheck/`: `quality`, `rules`, `security`, `fix`, `config`, `report`, `database`, `application`, and `ui/automation`. The latest full Maven run (2026-11-29) executed 147 test methods: 42 GUI automation, 10 API, 17 application/service, 7 database integration, and 71 unit tests. All 147 passed, with 0 failures, 0 errors, and 0 skipped. The 13 sidebar destinations are separate JUnit test cases, and the other GUI workflows are split into named cases for project selection, analysis/results, issue search, history, regression, rules, Class Mode, report formats, and verified fix/rollback. Database and UI tests use temporary project data; they do not write to the normal user database.
+
+Run all JUnit tests from the project root with `mvnw.cmd test` on Windows or `./mvnw test` on macOS/Linux. Run one class, for example, with `mvnw.cmd -Dtest=DatabasePersistenceTest test`.
 
 ---
 
@@ -757,7 +778,7 @@ Severity overrides use names such as `severity.Magic_Number=INFO`. Java `@Suppre
 | 9 | **PDF-ready Report** | `--pdf <file.html>` exports a print-to-PDF browser page with cover, score ring, and issue table |
 | 10 | **Plugin System** | Drop rule JARs into `~/.cleancheck/plugins/` — they are loaded via `ServiceLoader<Rule>` |
 | 11 | **Baseline JSON Export** | `BaselineExportService` exports the current baseline scan to a versioned JSON file |
-| 12 | **Extended Unit Tests** | 56 JUnit 5 test methods across 5 test classes covering quality rules, security rules, scoring, fixes, and the web API |
+| 12 | **Automated Tests** | 147 JUnit 5 test methods across 20 test classes, organized in packages under `src/test/java/com/cleancheck/`. |
 | 13–16 | **Code quality** | Weighted rule notes, sample config file, full rule education texts, record-based `IssueData` |
 
 ### CI Usage — New Flags
@@ -791,3 +812,4 @@ and registered via `META-INF/services/com.cleancheck.rules.Rule` into
 # In cleancheck.properties — disable specific OWASP rules
 security.rules.disabled=Information Leak,Insecure Random
 ```
+
