@@ -427,9 +427,10 @@ public class CleanCheckGUI extends Application {
 
     private File showReportSaveDialog(Stage stage) {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Export HTML report");
+        chooser.setTitle("Export report");
         chooser.getExtensionFilters().addAll(
                 new FileChooser.ExtensionFilter("HTML report (*.html)", "*.html"),
+                new FileChooser.ExtensionFilter("PDF report (*.pdf)", "*.pdf"),
                 new FileChooser.ExtensionFilter("JSON (*.json)", "*.json"),
                 new FileChooser.ExtensionFilter("SARIF for GitHub Code Scanning (*.sarif)", "*.sarif"),
                 new FileChooser.ExtensionFilter("CSV for spreadsheets (*.csv)", "*.csv")

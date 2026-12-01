@@ -7,9 +7,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -244,6 +246,40 @@ class WebServerApiTest {
         assertTrue(response.body().contains("Analysis failed"));
         assertFalse(response.body().contains(temporaryDirectory.toString()));
         assertNotNull(response.headers().firstValue("X-Content-Type-Options").orElse(null));
+    }
+
+    @Test
+    // Purpose: checks that ?project= lets the web UI analyze another folder while the default project stays available.
+    void scanCanAnalyzeAnotherProjectFolder() throws Exception {
+        Path other = Files.createDirectory(temporaryDirectory.resolve("other-project"));
+        Files.writeString(other.resolve("OtherOne.java"), "class OtherOne { }\n");
+        String encoded = URLEncoder.encode(other.toString(), StandardCharsets.UTF_8);
+
+        HttpResponse<String> response = get("/api/v1/scan?project=" + encoded);
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("OtherOne.java"));
+    }
+
+    @Test
+    // Purpose: ensures a project folder that does not exist is rejected without echoing the path back.
+    void scanRejectsMissingProjectFolder() throws Exception {
+        String missing = temporaryDirectory.resolve("no-such-project").toString();
+        String encoded = URLEncoder.encode(missing, StandardCharsets.UTF_8);
+
+        HttpResponse<String> response = get("/api/v1/scan?project=" + encoded);
+
+        assertEquals(400, response.statusCode());
+        assertFalse(response.body().contains(temporaryDirectory.toString()));
+    }
+
+    @Test
+    // Purpose: verifies the home page offers a form for choosing another project folder.
+    void homePageOffersProjectFolderForm() throws Exception {
+        HttpResponse<String> response = get("/");
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("name=\"project\""));
     }
 
     private static int jsonInt(String body, String key) {

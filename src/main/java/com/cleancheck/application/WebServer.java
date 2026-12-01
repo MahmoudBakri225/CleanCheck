@@ -18,13 +18,18 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -34,8 +39,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Minimal local web UI bound to 127.0.0.1 only (not reachable from other
- * machines). Open http://localhost:8787/ Serves JSON analysis and a simple HTML
- * dashboard without changing the desktop app.
+ * machines). Open http://localhost:8080/ Serves JSON analysis and a simple HTML
+ * dashboard without changing the desktop app. The project given at start-up
+ * is the default; any other project folder can be analyzed by adding
+ * {@code ?project=<folder>} or by typing the folder on the home page.
  */
 public final class WebServer {
 
@@ -78,8 +85,8 @@ public final class WebServer {
                 },
                 new ThreadPoolExecutor.CallerRunsPolicy());
         server.setExecutor(executor);
-        DashboardCache dashboardCache = new DashboardCache(normalizedProject);
-        server.createContext("/", exchange -> route(exchange, normalizedProject, dashboardCache));
+        DashboardCaches dashboardCaches = new DashboardCaches();
+        server.createContext("/", exchange -> route(exchange, normalizedProject, dashboardCaches));
         try {
             server.start();
             return new RunningServer(server, executor);
@@ -99,7 +106,7 @@ public final class WebServer {
         }
     }
 
-    private static void route(HttpExchange exchange, Path project, DashboardCache dashboardCache) throws IOException {
+    private static void route(HttpExchange exchange, Path project, DashboardCaches dashboardCaches) throws IOException {
         String host = exchange.getRequestHeaders().getFirst("Host");
         if (!isLocalHost(host)) {
             respond(exchange, 403, "text/plain; charset=utf-8", "Only local Host values are accepted.");
@@ -113,7 +120,10 @@ public final class WebServer {
                 respond(exchange, 405, "text/plain; charset=utf-8", "Method not allowed.");
                 return;
             }
-            handleCreateScan(exchange, project);
+            Path selected = requireProject(exchange, project);
+            if (selected != null) {
+                handleCreateScan(exchange, selected);
+            }
             return;
         }
         if (requestPath.startsWith("/api/v1/projects/") && requestPath.endsWith("/baseline")) {
@@ -149,10 +159,18 @@ public final class WebServer {
         switch (requestPath) {
             case "/" ->
                 handleHome(exchange, project);
-            case "/api/v1/scan" ->
-                handleAnalyze(exchange, project);
-            case "/dashboard" ->
-                handleReport(exchange, dashboardCache);
+            case "/api/v1/scan" -> {
+                Path selected = requireProject(exchange, project);
+                if (selected != null) {
+                    handleAnalyze(exchange, selected);
+                }
+            }
+            case "/dashboard" -> {
+                Path selected = requireProject(exchange, project);
+                if (selected != null) {
+                    handleReport(exchange, dashboardCaches.forProject(selected));
+                }
+            }
             case "/api/v1/health" ->
                 respond(exchange, 200, "application/json; charset=utf-8", "{\"status\":\"UP\"}");
             default ->
@@ -160,7 +178,15 @@ public final class WebServer {
         }
     }
 
-    private static void handleHome(HttpExchange exchange, Path project) throws IOException {
+    private static void handleHome(HttpExchange exchange, Path defaultProject) throws IOException {
+        ProjectChoice choice = chooseProject(exchange, defaultProject);
+        Path project = choice.path();
+        String query = choice.rawInput().isEmpty()
+                ? ""
+                : "?project=" + URLEncoder.encode(project.toString(), StandardCharsets.UTF_8);
+        String notice = choice.invalid()
+                ? "<p class=\"error\">That folder was not found. Type the full path of an existing project folder.</p>"
+                : "";
         String html = """
                 <!DOCTYPE html>
                 <html lang="en"><head>
@@ -172,8 +198,12 @@ public final class WebServer {
                 main{max-width:960px;margin:24px auto;padding:0 16px}
                 .card{background:#fff;border-radius:16px;padding:20px;margin-bottom:16px;
                 box-shadow:0 8px 24px rgba(15,23,42,.08)}
-                a.btn{display:inline-block;background:#2563EB;color:#fff;text-decoration:none;
-                padding:12px 18px;border-radius:12px;font-weight:600;margin-right:8px}
+                a.btn,button{display:inline-block;background:#2563EB;color:#fff;text-decoration:none;border:0;
+                padding:12px 18px;border-radius:12px;font-weight:600;margin-right:8px;font-size:16px;cursor:pointer}
+                form{display:flex;gap:8px;flex-wrap:wrap}
+                input[type=text]{flex:1;min-width:260px;padding:12px;border:1px solid #CBD5E1;
+                border-radius:12px;font-size:15px}
+                .error{color:#B91C1C;font-weight:600}
                 code{background:#E2E8F0;padding:2px 6px;border-radius:6px}
                 </style></head><body>
                 <header><h1>CleanCheck Web UI</h1>
@@ -181,19 +211,87 @@ public final class WebServer {
                 <main>
                 <div class="card">
                 <h2>Project</h2>
-                <p><code>%s</code></p>
+                <p><code>{{PROJECT}}</code></p>
                 <p>
-                <a class="btn" href="/api/v1/scan">JSON analysis</a>
-                <a class="btn" href="/dashboard">HTML report</a>
+                <a class="btn" href="/api/v1/scan{{QUERY}}">JSON analysis</a>
+                <a class="btn" href="/dashboard{{QUERY}}">HTML report</a>
                 </p>
                 </div>
                 <div class="card">
+                <h2>Analyze another project</h2>
+                {{NOTICE}}
+                <form method="get" action="/">
+                <input type="text" name="project" value="{{INPUT}}" placeholder="D:\\Projects\\MyApp" aria-label="Project folder"/>
+                <button type="submit">Select project</button>
+                </form>
+                <p>Enter the full path of any Java project folder, then use the buttons above for its analysis or report.</p>
+                </div>
+                <div class="card">
                 <h2>How to run</h2>
-                <p><code>mvn -q exec:java -Dexec.mainClass=com.cleancheck.application.WebServer -Dexec.args="sample-projects/problematic-project 8787"</code></p>
+                <p>Double-click <code>start-server.bat</code>, or run:</p>
+                <p><code>mvnw.cmd compile exec:java -Dexec.mainClass=com.cleancheck.application.WebServer "-Dexec.args=. 8080"</code></p>
+                <p>The first argument is the default project folder and the second is the port.</p>
                 </div>
                 </main></body></html>
-                """.formatted(escapeHtml(project.toString()));
-        respond(exchange, 200, "text/html; charset=utf-8", html);
+                """
+                .replace("{{PROJECT}}", escapeHtml(project.toString()))
+                .replace("{{QUERY}}", query)
+                .replace("{{NOTICE}}", notice)
+                .replace("{{INPUT}}", escapeHtml(choice.rawInput()));
+        respond(exchange, choice.invalid() ? 400 : 200, "text/html; charset=utf-8", html);
+    }
+
+    /** The project a request wants analyzed, read from the optional {@code project} query parameter. */
+    private record ProjectChoice(Path path, boolean invalid, String rawInput) {
+    }
+
+    private static ProjectChoice chooseProject(HttpExchange exchange, Path defaultProject) {
+        String raw;
+        try {
+            raw = queryParam(exchange, "project");
+        } catch (IllegalArgumentException malformed) {
+            return new ProjectChoice(defaultProject, true, "");
+        }
+        if (raw == null || raw.isBlank()) {
+            return new ProjectChoice(defaultProject, false, "");
+        }
+        String trimmed = raw.trim();
+        Path chosen;
+        try {
+            chosen = Path.of(trimmed).toAbsolutePath().normalize();
+        } catch (InvalidPathException invalidPath) {
+            chosen = null;
+        }
+        if (chosen != null && Files.isDirectory(chosen)) {
+            return new ProjectChoice(chosen, false, trimmed);
+        }
+        return new ProjectChoice(defaultProject, true, trimmed);
+    }
+
+    /** Returns the project to analyze, or answers 400 and returns null when the requested folder is invalid. */
+    private static Path requireProject(HttpExchange exchange, Path defaultProject) throws IOException {
+        ProjectChoice choice = chooseProject(exchange, defaultProject);
+        if (choice.invalid()) {
+            respond(exchange, 400, "application/json; charset=utf-8",
+                    "{\"error\":" + quote("Project folder was not found. Use the full path of an existing folder.") + "}");
+            return null;
+        }
+        return choice.path();
+    }
+
+    private static String queryParam(HttpExchange exchange, String name) {
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query == null) {
+            return null;
+        }
+        for (String pair : query.split("&")) {
+            int equals = pair.indexOf('=');
+            String key = equals < 0 ? pair : pair.substring(0, equals);
+            if (URLDecoder.decode(key, StandardCharsets.UTF_8).equals(name)) {
+                return equals < 0 ? "" : URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 
     private static void handleAnalyze(HttpExchange exchange, Path project) throws IOException {
@@ -591,6 +689,19 @@ public final class WebServer {
                 timestamp = System.currentTimeMillis();
             }
             return result;
+        }
+    }
+
+    /** Keeps one dashboard cache per analyzed project, bounded so memory use stays small. */
+    private static final class DashboardCaches {
+        private static final int MAX_PROJECTS = 8;
+        private final Map<Path, DashboardCache> byProject = new ConcurrentHashMap<>();
+
+        DashboardCache forProject(Path project) {
+            if (byProject.size() >= MAX_PROJECTS && !byProject.containsKey(project)) {
+                byProject.clear();
+            }
+            return byProject.computeIfAbsent(project, DashboardCache::new);
         }
     }
 

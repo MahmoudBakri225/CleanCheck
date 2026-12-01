@@ -6,11 +6,14 @@
 
 ![Java](https://img.shields.io/badge/Java-21%2B-ea580c?style=flat-square)
 ![Rules](https://img.shields.io/badge/Rules-38-0f766e?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-154%20passing-16a34a?style=flat-square)
 ![License](https://img.shields.io/badge/License-Academic%20%2F%20DEPI-64748b?style=flat-square)
 
 > **Version:** 1.0.0 · **Java:** 21 (LTS) · **License:** Academic / DEPI  
 > **Track:** Software Quality Assurance — Digital Egypt Pioneers Initiative (DEPI)  
-> **Supervisor:** Dr. Mina S. Younan
+> **Supervisor:** Dr. Mina S. Younan  
+> **Team:** Code Titans (ONL5_SWD6_G1)  
+> Nashwa Nassar (Team Lead) · Mahmoud Bakri · Ahmed Ramzy · Manar Galal
 
 CleanCheck is an **offline-first Java code review application** with a JavaFX desktop interface, command-line and CI modes, and an optional localhost web dashboard. It parses Java source into syntax trees, applies deterministic quality and security checks, explains findings, and stores scan history in a local SQLite database. It is designed to help students and small teams understand what to fix and track whether the code improves. A regular scan only reads source files; a supported fix changes a file only after the user explicitly applies it in the GUI and the verification workflow accepts it.
 
@@ -38,6 +41,7 @@ CleanCheck is **not an AI model, a database-backed application analyzer, or a re
 - [How to Run](#how-to-run)
 - [Testing](#testing)
 - [Configuration](#configuration)
+- [Team](#team)
 
 ---
 
@@ -269,6 +273,7 @@ sequenceDiagram
 ![Saving scans and comparing findings with the baseline](docs/images/uml/scan-comparison-sequence.png)
 
 ---
+
 ## Project Structure
 
 ```
@@ -709,7 +714,27 @@ mvn exec:java -Dexec.mainClass=com.cleancheck.application.CleanCheck \
 
 ## Testing
 
-The JUnit test code is organized in packages under `src/test/java/com/cleancheck/`: `quality`, `rules`, `security`, `fix`, `config`, `report`, `database`, `application`, and `ui/automation`. The latest full Maven run (2026-11-29) executed 147 test methods: 42 GUI automation, 10 API, 17 application/service, 7 database integration, and 71 unit tests. All 147 passed, with 0 failures, 0 errors, and 0 skipped. The 13 sidebar destinations are separate JUnit test cases, and the other GUI workflows are split into named cases for project selection, analysis/results, issue search, history, regression, rules, Class Mode, report formats, and verified fix/rollback. Database and UI tests use temporary project data; they do not write to the normal user database.
+The JUnit test code is organized in packages under `src/test/java/com/cleancheck/`: `quality`, `rules`, `security`, `fix`, `config`, `report`, `database`, `application`, and `ui/automation`.
+
+The latest full Maven run executed **154 test methods**. All 154 passed, with 0 failures, 0 errors, and 0 skipped.
+
+Breakdown includes:
+- Unit tests (rules, quality, security, fix, config, report)
+- Database integration tests
+- Application / service tests
+- API tests
+- GUI Automation tests (TestFX)
+
+In addition to the automated suite:
+
+| Type | Result |
+|------|--------|
+| **Unit + Automation** | 154 / 154 Passing |
+| **Manual Test Cases** | 68 / 68 Pass |
+| **Database Verification** | 1 Project · 1 Scan · 142 Issues · 1 Baseline · 0 Duplicates · All integrity checks Pass |
+| **Postman / API** | Smoke, History, Validation and Method Restriction folders — all executed successfully |
+
+Database and UI tests use temporary project data; they do not write to the normal user database.
 
 Run all JUnit tests from the project root with `mvnw.cmd test` on Windows or `./mvnw test` on macOS/Linux. Run one class, for example, with `mvnw.cmd -Dtest=DatabasePersistenceTest test`.
 
@@ -769,7 +794,7 @@ Severity overrides use names such as `severity.Magic_Number=INFO`. Java `@Suppre
 |---|---------|--------|
 | 1 | **Fix Confirmation Dialog** | A warning dialog now appears before any auto-fix is applied — prevents accidental modifications |
 | 2 | **Multi-level Undo** | Up to 10 fix snapshots are kept per session; rollback any of the last 10 applied fixes |
-| 3 | **Scan Progress Feedback** | Each file name and percentage is printed while scanning (`[12%] Analysing Foo.java`) |
+| 3 | **Scan Progress Feedback** | Each file name and percentage is printed while scanning `[12%] Analysing Foo.java`) |
 | 4 | **Weighted Quality Score** | OWASP findings weigh up to 4× more than style issues in the score formula |
 | 5 | **Security Rule Configuration** | Selectively enable/disable checks with `security.rules.disabled` in `cleancheck.properties` |
 | 6 | **Dashboard Cache** | The `/dashboard` endpoint caches scan results for 5 minutes to avoid re-scanning on every refresh |
@@ -778,7 +803,7 @@ Severity overrides use names such as `severity.Magic_Number=INFO`. Java `@Suppre
 | 9 | **PDF-ready Report** | `--pdf <file.html>` exports a print-to-PDF browser page with cover, score ring, and issue table |
 | 10 | **Plugin System** | Drop rule JARs into `~/.cleancheck/plugins/` — they are loaded via `ServiceLoader<Rule>` |
 | 11 | **Baseline JSON Export** | `BaselineExportService` exports the current baseline scan to a versioned JSON file |
-| 12 | **Automated Tests** | 147 JUnit 5 test methods across 20 test classes, organized in packages under `src/test/java/com/cleancheck/`. |
+| 12 | **Automated Tests** | 154 JUnit 5 test methods across the packages under `src/test/java/com/cleancheck/`. |
 | 13–16 | **Code quality** | Weighted rule notes, sample config file, full rule education texts, record-based `IssueData` |
 
 ### CI Usage — New Flags
@@ -813,3 +838,23 @@ and registered via `META-INF/services/com.cleancheck.rules.Rule` into
 security.rules.disabled=Information Leak,Insecure Random
 ```
 
+---
+
+## Team
+
+**Track:** Software Quality Assurance — Digital Egypt Pioneers Initiative (DEPI)
+
+**Supervisor:** Dr. Mina S. Younan
+
+**Team:** Code Titans (ONL5_SWD6_G1)
+
+| Role | Name |
+|------|------|
+| Team Lead | Nashwa Nassar |
+| Member | Mahmoud Bakri |
+| Member | Ahmed Ramzy |
+| Member | Manar Galal |
+
+---
+
+*CleanCheck — Offline-first Java static analysis for learning, reviewing, and tracking code quality.*

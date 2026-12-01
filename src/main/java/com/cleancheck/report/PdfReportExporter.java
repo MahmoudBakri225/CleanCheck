@@ -3,134 +3,198 @@ package com.cleancheck.report;
 import com.cleancheck.analysis.Warning;
 import com.cleancheck.application.AnalysisResult;
 import com.cleancheck.quality.QualityScore;
+import com.lowagie.text.Document;
+import com.lowagie.text.DocumentException;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfWriter;
 
+import java.awt.Color;
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.nio.charset.StandardCharsets;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-
 /**
- * Generates a self-contained HTML file that is designed to be printed as PDF
- * directly from any browser (File → Print → Save as PDF).
+ * Writes the analysis as a real PDF file (A4) using the OpenPDF library.
  *
- * <p>This approach works without any external PDF library: the report uses
- * {@code @media print} CSS rules so headers, page-breaks and margins are
- * handled by the browser's PDF engine.  The result is a clean, A4-ready
- * document that any manager or committee member can open.
- *
- * <h3>Usage</h3>
- * <pre>
- *   Path report = PdfReportExporter.write(result, Path.of("report-printable.html"));
- *   // Open in browser and print → Save as PDF
- * </pre>
+ * <p>Usage: {@code PdfReportExporter.write(result, Path.of("report.pdf"))}. The file contains a
+ * title block, a summary table, the most frequent rules and the full list of findings.
  */
 public final class PdfReportExporter {
 
-    private static final DateTimeFormatter STAMP =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final Color INK = Color.decode("#0F172A");
+    private static final Color MUTED = Color.decode("#64748B");
+    private static final Color HEADER_BG = Color.decode("#E2E8F0");
+    private static final Color CRITICAL = Color.decode("#B91C1C");
+    private static final Color WARNING = Color.decode("#B45309");
+    private static final Color INFO = Color.decode("#1D4ED8");
+
+    private static final Font TITLE = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 24, INK);
+    private static final Font SUBTITLE = FontFactory.getFont(FontFactory.HELVETICA, 12, MUTED);
+    private static final Font HEADING = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15, INK);
+    private static final Font LABEL = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, INK);
+    private static final Font BODY = FontFactory.getFont(FontFactory.HELVETICA, 9, INK);
+    private static final Font FOOTER = FontFactory.getFont(FontFactory.HELVETICA, 8, MUTED);
 
     private PdfReportExporter() {
     }
 
     public static Path write(AnalysisResult result, Path output) throws IOException {
-        Files.createDirectories(output.getParent() == null ? Path.of(".") : output.getParent());
-        try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(output, StandardCharsets.UTF_8))) {
-            write(result, w);
+        Path parent = output.toAbsolutePath().getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Document document = new Document(PageSize.A4, 36, 36, 40, 40);
+        try (OutputStream stream = Files.newOutputStream(output)) {
+            PdfWriter.getInstance(document, stream);
+            document.open();
+            build(document, result);
+            document.close();
+        } catch (DocumentException failure) {
+            throw new IOException("Could not build the PDF report: " + failure.getMessage(), failure);
         }
         return output;
     }
 
-    private static void write(AnalysisResult result, PrintWriter w) {
-        QualityScore qs = new QualityScore();
-        int score = qs.calculate(result.warnings(), result.totalSourceLines());
-        int critical = qs.countCritical(result.warnings());
-        int warning  = qs.countWarnings(result.warnings());
-        int info     = qs.countInfo(result.warnings());
-        String grade = qs.getRating(score);
+    private static void build(Document document, AnalysisResult result) throws DocumentException {
+        QualityScore quality = new QualityScore();
+        int score = quality.calculate(result.warnings(), result.totalSourceLines());
+        int critical = quality.countCritical(result.warnings());
+        int warning = quality.countWarnings(result.warnings());
+        int info = quality.countInfo(result.warnings());
+        String grade = quality.getRating(score);
         String project = result.projectRoot().getFileName() == null
                 ? result.projectRoot().toString()
                 : result.projectRoot().getFileName().toString();
-        String stamp = LocalDateTime.now().format(STAMP);
 
-        w.println("<!DOCTYPE html>");
-        w.println("<html lang=\"en\"><head>");
-        w.println("<meta charset=\"utf-8\"/>");
-        w.println("<title>CleanCheck Report — " + esc(project) + "</title>");
-        w.println("<style>");
-        w.println(css());
-        w.println("</style></head><body>");
+        document.add(new Paragraph("CleanCheck", TITLE));
+        document.add(new Paragraph("Java Static Code Analysis Report", SUBTITLE));
+        document.add(spacer(10));
 
-        // Cover page
-        w.println("<div class=\"cover\">");
-        w.println("  <div class=\"logo\">CleanCheck</div>");
-        w.println("  <div class=\"sub\">Java Static Code Analysis Report</div>");
-        w.println("  <div class=\"score-ring\" style=\"--score:" + score + "\">");
-        w.println("    <span class=\"score-number\">" + score + "</span>");
-        w.println("    <span class=\"score-label\">" + grade + "</span>");
-        w.println("  </div>");
-        w.println("  <table class=\"cover-meta\">");
-        w.println("    <tr><th>Project</th><td>" + esc(project) + "</td></tr>");
-        w.println("    <tr><th>Generated</th><td>" + esc(stamp) + "</td></tr>");
-        w.println("    <tr><th>Files analysed</th><td>" + result.javaFiles().size() + "</td></tr>");
-        w.println("    <tr><th>Source lines</th><td>" + result.totalSourceLines() + "</td></tr>");
-        w.println("  </table>");
-        w.println("</div>");
+        PdfPTable meta = table(new float[] {2f, 5f});
+        metaRow(meta, "Project", project);
+        metaRow(meta, "Generated", LocalDateTime.now().format(STAMP));
+        metaRow(meta, "Files analysed", String.valueOf(result.javaFiles().size()));
+        metaRow(meta, "Source lines", String.valueOf(result.totalSourceLines()));
+        document.add(meta);
 
-        // Summary
-        w.println("<div class=\"page-break\"></div>");
-        w.println("<h1>Summary</h1>");
-        w.println("<table class=\"summary\">");
-        w.println("  <tr><th>Total issues</th><td>" + result.warnings().size() + "</td></tr>");
-        w.println("  <tr><th class=\"critical\">Critical</th><td>" + critical + "</td></tr>");
-        w.println("  <tr><th class=\"warning\">Warning</th><td>" + warning + "</td></tr>");
-        w.println("  <tr><th class=\"info\">Info</th><td>" + info + "</td></tr>");
-        w.println("  <tr><th>Quality score</th><td>" + score + " / 100 (" + grade + ")</td></tr>");
-        w.println("</table>");
+        document.add(heading("Summary"));
+        PdfPTable summary = table(new float[] {2f, 5f});
+        metaRow(summary, "Quality score", score + " / 100 (" + grade + ")");
+        metaRow(summary, "Total issues", String.valueOf(result.warnings().size()));
+        coloredRow(summary, "Critical", String.valueOf(critical), CRITICAL);
+        coloredRow(summary, "Warning", String.valueOf(warning), WARNING);
+        coloredRow(summary, "Info", String.valueOf(info), INFO);
+        document.add(summary);
 
-        // Top rules
         Map<String, Integer> ruleCounts = new TreeMap<>();
-        for (Warning warn : result.warnings()) {
-            ruleCounts.merge(warn.getRuleName(), 1, Integer::sum);
+        for (Warning finding : result.warnings()) {
+            ruleCounts.merge(clean(finding.getRuleName()), 1, Integer::sum);
         }
         if (!ruleCounts.isEmpty()) {
-            w.println("<h2>Most frequent issues</h2><table class=\"issues-tbl\">");
-            w.println("<tr><th>Rule</th><th>Count</th></tr>");
+            document.add(heading("Most frequent issues"));
+            PdfPTable top = table(new float[] {6f, 1.5f});
+            headerCell(top, "Rule");
+            headerCell(top, "Count");
+            top.setHeaderRows(1);
             ruleCounts.entrySet().stream()
                     .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
                     .limit(10)
-                    .forEach(e -> w.println(
-                            "<tr><td>" + esc(e.getKey()) + "</td><td>" + e.getValue() + "</td></tr>"));
-            w.println("</table>");
+                    .forEach(entry -> {
+                        bodyCell(top, entry.getKey(), BODY);
+                        bodyCell(top, String.valueOf(entry.getValue()), BODY);
+                    });
+            document.add(top);
         }
 
-        // Issues detail
         if (!result.warnings().isEmpty()) {
-            w.println("<div class=\"page-break\"></div>");
-            w.println("<h1>All Issues</h1>");
-            w.println("<table class=\"issues-tbl\">");
-            w.println("<tr><th>File</th><th>Line</th><th>Severity</th><th>Rule</th><th>Message</th></tr>");
-            for (Warning warn : result.warnings()) {
-                String sev = warn.getSeverity().name();
-                w.println("<tr class=\"sev-" + sev.toLowerCase(Locale.ROOT) + "\">");
-                w.println("  <td>" + esc(shortName(warn.getFileName())) + "</td>");
-                w.println("  <td>" + warn.getLineNumber() + "</td>");
-                w.println("  <td><span class=\"badge " + sev.toLowerCase(Locale.ROOT) + "\">" + sev + "</span></td>");
-                w.println("  <td>" + esc(warn.getRuleName()) + "</td>");
-                w.println("  <td>" + esc(warn.getMessage()) + "</td>");
-                w.println("</tr>");
+            document.newPage();
+            document.add(heading("All issues"));
+            PdfPTable issues = table(new float[] {3f, 1f, 1.5f, 3f, 6f});
+            headerCell(issues, "File");
+            headerCell(issues, "Line");
+            headerCell(issues, "Severity");
+            headerCell(issues, "Rule");
+            headerCell(issues, "Message");
+            issues.setHeaderRows(1);
+            for (Warning finding : result.warnings()) {
+                String severity = finding.getSeverity().name();
+                bodyCell(issues, shortName(clean(finding.getFileName())), BODY);
+                bodyCell(issues, String.valueOf(finding.getLineNumber()), BODY);
+                bodyCell(issues, severity, severityFont(severity));
+                bodyCell(issues, clean(finding.getRuleName()), BODY);
+                bodyCell(issues, clean(finding.getMessage()), BODY);
             }
-            w.println("</table>");
+            document.add(issues);
         }
 
-        w.println("<div class=\"footer\">Generated by CleanCheck — Java Static Code Analyzer</div>");
-        w.println("</body></html>");
+        Paragraph footer = new Paragraph("Generated by CleanCheck - Java Static Code Analyzer", FOOTER);
+        footer.setSpacingBefore(18);
+        footer.setAlignment(Element.ALIGN_CENTER);
+        document.add(footer);
+    }
+
+    private static Paragraph heading(String text) {
+        Paragraph paragraph = new Paragraph(text, HEADING);
+        paragraph.setSpacingBefore(18);
+        paragraph.setSpacingAfter(8);
+        return paragraph;
+    }
+
+    private static Paragraph spacer(float height) {
+        Paragraph paragraph = new Paragraph(" ");
+        paragraph.setLeading(height);
+        return paragraph;
+    }
+
+    private static PdfPTable table(float[] widths) throws DocumentException {
+        PdfPTable table = new PdfPTable(widths);
+        table.setWidthPercentage(100);
+        return table;
+    }
+
+    private static void metaRow(PdfPTable table, String label, String value) {
+        bodyCell(table, label, LABEL);
+        bodyCell(table, clean(value), BODY);
+    }
+
+    private static void coloredRow(PdfPTable table, String label, String value, Color color) {
+        bodyCell(table, label, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, color));
+        bodyCell(table, value, BODY);
+    }
+
+    private static void headerCell(PdfPTable table, String text) {
+        PdfPCell cell = new PdfPCell(new Phrase(text, LABEL));
+        cell.setBackgroundColor(HEADER_BG);
+        cell.setPadding(5);
+        table.addCell(cell);
+    }
+
+    private static void bodyCell(PdfPTable table, String text, Font font) {
+        PdfPCell cell = new PdfPCell(new Phrase(text, font));
+        cell.setPadding(5);
+        cell.setBorderColor(HEADER_BG);
+        table.addCell(cell);
+    }
+
+    private static Font severityFont(String severity) {
+        Color color = switch (severity) {
+            case "CRITICAL" -> CRITICAL;
+            case "WARNING" -> WARNING;
+            default -> INFO;
+        };
+        return FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, color);
     }
 
     private static String shortName(String fileName) {
@@ -138,54 +202,16 @@ public final class PdfReportExporter {
         return slash >= 0 ? fileName.substring(slash + 1) : fileName;
     }
 
-    private static String esc(String s) {
-        return s == null ? "" : s.replace("&", "&amp;")
-                .replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
-    }
-
-    private static String css() {
-        return """
-                * { box-sizing: border-box; margin: 0; padding: 0; }
-                body { font-family: 'Segoe UI', Arial, sans-serif; color: #1a1a2e; font-size: 11pt; }
-                h1 { font-size: 18pt; margin: 24px 0 12px; border-bottom: 2px solid #2563eb; padding-bottom: 6px; }
-                h2 { font-size: 14pt; margin: 18px 0 8px; }
-                .cover { text-align: center; padding: 60px 40px; min-height: 100vh;
-                         display: flex; flex-direction: column; align-items: center; justify-content: center;
-                         background: linear-gradient(135deg,#0f172a 0%,#1e3a5f 100%); color: #fff; }
-                .logo { font-size: 36pt; font-weight: 900; letter-spacing: -1px; color: #60a5fa; }
-                .sub  { font-size: 13pt; color: #94a3b8; margin: 8px 0 32px; }
-                .score-ring { width: 140px; height: 140px; border-radius: 50%;
-                              background: conic-gradient(#22c55e calc(var(--score) * 1%), #334155 0);
-                              display: flex; flex-direction: column;
-                              align-items: center; justify-content: center;
-                              margin-bottom: 32px; }
-                .score-number { font-size: 36pt; font-weight: 900; }
-                .score-label  { font-size: 11pt; color: #94a3b8; }
-                .cover-meta { border-collapse: collapse; width: 420px; margin-top: 24px; color: #e2e8f0; }
-                .cover-meta th,td { padding: 8px 14px; border: 1px solid rgba(255,255,255,.18); text-align: left; }
-                .cover-meta th { background: rgba(255,255,255,.08); font-weight: 600; }
-                .summary { border-collapse: collapse; width: 100%; max-width: 480px; margin-bottom: 24px; }
-                .summary th, .summary td { padding: 8px 14px; border: 1px solid #e2e8f0; }
-                .summary th { background: #f1f5f9; font-weight: 600; }
-                .summary th.critical { color: #dc2626; }
-                .summary th.warning  { color: #d97706; }
-                .summary th.info     { color: #2563eb; }
-                .issues-tbl { border-collapse: collapse; width: 100%; font-size: 9.5pt; margin-bottom: 24px; }
-                .issues-tbl th,td { border: 1px solid #e2e8f0; padding: 6px 10px; vertical-align: top; }
-                .issues-tbl th { background: #f1f5f9; font-weight: 600; }
-                .sev-critical { background: #fff5f5; }
-                .sev-warning  { background: #fffbeb; }
-                .badge { display: inline-block; padding: 2px 7px; border-radius: 999px;
-                         font-size: 8.5pt; font-weight: 700; }
-                .badge.critical { background: #fee2e2; color: #b91c1c; }
-                .badge.warning  { background: #fef3c7; color: #b45309; }
-                .badge.info     { background: #dbeafe; color: #1d4ed8; }
-                .page-break { page-break-before: always; }
-                .footer { text-align: center; color: #94a3b8; font-size: 9pt; margin-top: 32px; }
-                @media print {
-                  .cover { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                  .page-break { page-break-before: always; }
-                }
-                """;
+    /** The built-in PDF fonts only cover Latin text, so other characters become '?'. */
+    private static String clean(String text) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder cleaned = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            cleaned.append(c >= 32 && c < 256 ? c : (c == '\n' || c == '\t' ? ' ' : '?'));
+        }
+        return cleaned.toString();
     }
 }

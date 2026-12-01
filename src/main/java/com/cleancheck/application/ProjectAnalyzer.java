@@ -91,7 +91,22 @@ public final class ProjectAnalyzer {
             onProgress.accept("Done.", 1.0);
         }
 
-        return new AnalysisResult(root, files, warnings, (int) totalSourceLines);
+        return new AnalysisResult(root, files, deduplicate(warnings), (int) totalSourceLines);
+    }
+
+    /**
+     * Drops findings that are identical (same file, line, rule, severity and message), keeping the
+     * first occurrence and the original order. Done here so the dashboard, HTML/PDF/JSON/SARIF/CSV
+     * reports, the CI gate and the score all count the same findings.
+     */
+    static List<Warning> deduplicate(List<Warning> warnings) {
+        Map<String, Warning> unique = new LinkedHashMap<>();
+        for (Warning w : warnings) {
+            String key = w.getFileName() + "|" + w.getLineNumber() + "|" + w.getRuleName()
+                    + "|" + w.getSeverity() + "|" + w.getMessage();
+            unique.putIfAbsent(key, w);
+        }
+        return new ArrayList<>(unique.values());
     }
 
     public JavaFileScanner scanner() {

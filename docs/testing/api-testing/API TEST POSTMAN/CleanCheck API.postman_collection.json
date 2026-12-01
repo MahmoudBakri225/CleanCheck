@@ -1,0 +1,1394 @@
+{
+  "info": {
+    "_postman_id": "a8f5181a-209f-4d50-bb06-82c3c188c373",
+    "name": "CleanCheck API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "59249408",
+    "_collection_link": "https://go.postman.co/collection/59249408-a8f5181a-209f-4d50-bb06-82c3c188c373?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "01 - Smoke and Read Only",
+      "item": [
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Health returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Application Status",
+                  "// ============================================",
+                  "pm.test('Health is UP', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('UP');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Content-Type",
+                  "// ============================================",
+                  "pm.test('Response is JSON', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            },
+            "description": "يتأكد إن سيرفر CleanCheck شغال وبيرجع status = UP."
+          },
+          "response": []
+        },
+        {
+          "name": "Analyze Configured Project (read only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status + Content-Type",
+                  "// ============================================",
+                  "pm.test('Analysis returns 200 JSON', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Main Analysis Fields",
+                  "// ============================================",
+                  "var data = pm.response.json();",
+                  "pm.test('Analysis summary fields are present', function () {",
+                  "    pm.expect(data.projectRoot).to.be.a('string');",
+                  "    pm.expect(data.filesAnalyzed).to.be.a('number');",
+                  "    pm.expect(data.score).to.be.within(0, 100);",
+                  "    pm.expect(data.rating).to.be.a('string');",
+                  "    pm.expect(data.issues).to.be.an('array');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Issue Counts Consistency",
+                  "// ============================================",
+                  "pm.test('Issue totals agree', function () {",
+                  "    pm.expect(data.critical + data.warning + data.info).to.eql(data.issues.length);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 4. Security Summary",
+                  "// ============================================",
+                  "pm.test('Security summary is present', function () {",
+                  "    pm.expect(data.security).to.be.an('object');",
+                  "    pm.expect(data.security.score).to.be.a('number');",
+                  "    pm.expect(data.security.grade).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scan"
+              ]
+            },
+            "description": "يشغّل التحليل على المشروع المحدد في السيرفر بدون ما يحفظ Scan جديد في الـ Database."
+          },
+          "response": []
+        },
+        {
+          "name": "HTML Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status + Content-Type",
+                  "// ============================================",
+                  "pm.test('Dashboard returns 200 HTML', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/html');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Content Validation",
+                  "// ============================================",
+                  "pm.test('Dashboard is a CleanCheck HTML document', function () {",
+                  "    pm.expect(pm.response.text()).to.include('<!DOCTYPE html>');",
+                  "    pm.expect(pm.response.text()).to.include('CleanCheck');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dashboard"
+              ]
+            },
+            "description": "يرجع صفحة الـ HTML Dashboard الخاصة بالمشروع."
+          },
+          "response": []
+        },
+        {
+          "name": "Home Page",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status + Content-Type",
+                  "// ============================================",
+                  "pm.test('Home page returns 200 HTML', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('text/html');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Content Validation",
+                  "// ============================================",
+                  "pm.test('Home page identifies CleanCheck', function () {",
+                  "    pm.expect(pm.response.text()).to.include('CleanCheck Web UI');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                ""
+              ]
+            },
+            "description": "يرجع الصفحة الرئيسية لـ CleanCheck Web UI."
+          },
+          "response": []
+        }
+      ],
+      "description": "اختبارات سريعة للتأكد إن السيرفر شغال. كلها Read-Only ومش بتغير أي بيانات."
+    },
+    {
+      "name": "02 - Saved Scans and History",
+      "item": [
+        {
+          "name": "Create New Scan (writes to local database)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Create scan returns 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Content-Type",
+                  "// ============================================",
+                  "pm.test('Create scan returns JSON', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Metadata Validation",
+                  "// ============================================",
+                  "var data = pm.response.json();",
+                  "pm.test('Saved scan has valid metadata', function () {",
+                  "    pm.expect(data.projectId).to.be.a('number').and.above(0);",
+                  "    pm.expect(data.scanId).to.be.a('number').and.above(0);",
+                  "    pm.expect(data.projectRoot).to.be.a('string');",
+                  "    pm.expect(data.totalIssues).to.be.a('number');",
+                  "    pm.expect(data.issues).to.be.an('array');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 4. Issue Counts Consistency",
+                  "// ============================================",
+                  "pm.test('Saved issue totals agree', function () {",
+                  "    pm.expect(data.totalIssues).to.eql(data.issues.length);",
+                  "    pm.expect(data.critical + data.warning + data.info).to.eql(data.totalIssues);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 5. Save IDs for later requests",
+                  "// ============================================",
+                  "pm.collectionVariables.set('projectId', data.projectId);",
+                  "pm.collectionVariables.set('scanId', data.scanId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans"
+              ]
+            },
+            "description": "يحلل المشروع ويحفظ Scan جديد + Findings في الـ SQLite المحلي.\nبيرجع projectId و scanId وبيحفظهم في الـ Collection Variables."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Saved Scan by ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Saved scan returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. ID Matching",
+                  "// ============================================",
+                  "var data = pm.response.json();",
+                  "pm.test('Returned scan matches the created scan', function () {",
+                  "    pm.expect(data.scanId).to.eql(Number(pm.collectionVariables.get('scanId')));",
+                  "    pm.expect(data.projectId).to.eql(Number(pm.collectionVariables.get('projectId')));",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Findings & Counts",
+                  "// ============================================",
+                  "pm.test('Saved scan includes findings and valid counts', function () {",
+                  "    pm.expect(data.issues).to.be.an('array');",
+                  "    pm.expect(data.issues.length).to.eql(data.totalIssues);",
+                  "    pm.expect(data.critical + data.warning + data.info).to.eql(data.totalIssues);",
+                  "    pm.expect(data.score).to.be.within(0, 100);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/{{scanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "{{scanId}}"
+              ]
+            },
+            "description": "يرجع الـ Scan المحفوظ باستخدام الـ scanId اللي اتحفظ من الطلب السابق."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Project Scan History",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Project scan history returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Project + New Scan Presence",
+                  "// ============================================",
+                  "var data = pm.response.json();",
+                  "pm.test('History identifies project and includes the new scan', function () {",
+                  "    pm.expect(data.projectId).to.eql(Number(pm.collectionVariables.get('projectId')));",
+                  "    pm.expect(data.scans).to.be.an('array');",
+                  "    pm.expect(data.scans.some(function (s) {",
+                  "        return s.scanId === Number(pm.collectionVariables.get('scanId'));",
+                  "    })).to.eql(true);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Sorting (Newest First)",
+                  "// ============================================",
+                  "pm.test('History is newest scan first', function () {",
+                  "    for (var i = 1; i < data.scans.length; i++) {",
+                  "        pm.expect(data.scans[i - 1].scanId).to.be.above(data.scans[i].scanId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/scans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "scans"
+              ]
+            },
+            "description": "يرجع قائمة الـ Scans بتاعة المشروع (الأحدث أولًا)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Project Baseline",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Baseline lookup returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Project Identification",
+                  "// ============================================",
+                  "var data = pm.response.json();",
+                  "pm.test('Baseline response identifies project', function () {",
+                  "    pm.expect(data.projectId).to.eql(Number(pm.collectionVariables.get('projectId')));",
+                  "    pm.expect(data).to.have.property('baseline');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Store baselineScanId if exists",
+                  "// ============================================",
+                  "if (data.baseline && data.baseline.scanId) {",
+                  "    pm.collectionVariables.set('baselineScanId', data.baseline.scanId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset('baselineScanId');",
+                  "}",
+                  "",
+                  "// ============================================",
+                  "// 4. Baseline Structure (if present)",
+                  "// ============================================",
+                  "pm.test('Baseline is null or contains scan metadata', function () {",
+                  "    if (data.baseline !== null) {",
+                  "        pm.expect(data.baseline.scanId).to.be.a('number');",
+                  "        pm.expect(data.baseline.score).to.be.a('number');",
+                  "        pm.expect(data.baseline.totalIssues).to.be.a('number');",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يرجع الـ Baseline الحالي للمشروع (أو null لو مفيش)."
+          },
+          "response": []
+        },
+        {
+          "name": "Compare Baseline with New Scan (skips if no earlier baseline)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Skip this request if there is no previous baseline",
+                  "// or if baseline is the same as the current scan",
+                  "var baseline = pm.collectionVariables.get('baselineScanId');",
+                  "var current = pm.collectionVariables.get('scanId');",
+                  "if (!baseline || !current || String(baseline) === String(current)) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Comparison returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. IDs Match",
+                  "// ============================================",
+                  "var data = pm.response.json();",
+                  "pm.test('Comparison IDs match the selected scans', function () {",
+                  "    pm.expect(data.projectId).to.eql(Number(pm.collectionVariables.get('projectId')));",
+                  "    pm.expect(data.previousScanId).to.eql(Number(pm.collectionVariables.get('baselineScanId')));",
+                  "    pm.expect(data.currentScanId).to.eql(Number(pm.collectionVariables.get('scanId')));",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Numeric Change Metrics",
+                  "// ============================================",
+                  "pm.test('Comparison has numeric change metrics', function () {",
+                  "    ['scoreChange','totalIssuesChange','criticalChange','warningChange','infoChange',",
+                  "     'newIssues','resolvedIssues','unchangedIssues','movedIssues','changedIssues','newCriticalIssues']",
+                  "    .forEach(function (key) {",
+                  "        pm.expect(data[key], key).to.be.a('number');",
+                  "    });",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 4. Delta Consistency",
+                  "// ============================================",
+                  "pm.test('Issue-count delta equals new minus resolved', function () {",
+                  "    pm.expect(data.totalIssuesChange).to.eql(data.newIssues - data.resolvedIssues);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/compare/{{baselineScanId}}/{{scanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "compare",
+                "{{baselineScanId}}",
+                "{{scanId}}"
+              ]
+            },
+            "description": "يقارن الـ Baseline مع الـ Scan الجديد. بيتخطى أوتوماتيك لو مفيش Baseline سابق."
+          },
+          "response": []
+        },
+        {
+          "name": "Set Project Baseline to New Scan (updates local database)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Set baseline returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Confirmation",
+                  "// ============================================",
+                  "var data = pm.response.json();",
+                  "pm.test('Response confirms the selected scan is baseline', function () {",
+                  "    pm.expect(data.projectId).to.eql(Number(pm.collectionVariables.get('projectId')));",
+                  "    pm.expect(data.baselineScanId).to.eql(Number(pm.collectionVariables.get('scanId')));",
+                  "    pm.expect(data.updated).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scanId\": {{scanId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يعين الـ Scan الحالي كـ Baseline للمشروع. بيحدث الـ Database المحلي."
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Project Baseline",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Baseline verification returns 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Baseline Points to New Scan",
+                  "// ============================================",
+                  "pm.test('Baseline now points to the new scan', function () {",
+                  "    pm.expect(pm.response.json().baseline.scanId).to.eql(Number(pm.collectionVariables.get('scanId')));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يتأكد إن الـ Baseline اتحدث بنجاح وبقى يشير للـ Scan الجديد."
+          },
+          "response": []
+        }
+      ],
+      "description": "طلبات بتحفظ وتقرأ من الـ Database. لازم تتشغل بالترتيب.\nPOST Create New Scan و PUT Set Baseline بيغيروا بيانات محلية."
+    },
+    {
+      "name": "03 - Validation and Method Restrictions (safe)",
+      "item": [
+        {
+          "name": "Invalid Scan ID returns 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Invalid scan ID returns 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error explains the required ID format', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('positive integer');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/not-a-number",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "not-a-number"
+              ]
+            },
+            "description": "يبعت scanId مش رقم ويتأكد إنه بيرجع 400."
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown Scan ID returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Unknown scan ID returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error says scan not found', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/{{missingScanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "{{missingScanId}}"
+              ]
+            },
+            "description": "يبعت scanId موجود كرقم بس مش موجود في الـ DB ويتأكد من 404."
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid Project ID in History returns 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Invalid project ID returns 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error explains the required ID format', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('positive integer');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/not-a-number/scans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "not-a-number",
+                "scans"
+              ]
+            },
+            "description": "يبعت projectId مش رقم في مسار الـ History."
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown Project in History returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Unknown project returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error says project not found', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('Project not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/999999999/scans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "999999999",
+                "scans"
+              ]
+            },
+            "description": "يبعت projectId مش موجود."
+          },
+          "response": []
+        },
+        {
+          "name": "Compare Invalid Scan IDs returns 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Invalid comparison ID returns 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error explains comparison IDs', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('positive scan IDs');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/compare/not-a-number/{{scanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "compare",
+                "not-a-number",
+                "{{scanId}}"
+              ]
+            },
+            "description": "يبعت ID مش رقم في مسار الـ Compare."
+          },
+          "response": []
+        },
+        {
+          "name": "Compare Same Scan ID returns 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Comparing a scan with itself returns 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error explains distinct ID requirement', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('different');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/compare/{{scanId}}/{{scanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "compare",
+                "{{scanId}}",
+                "{{scanId}}"
+              ]
+            },
+            "description": "يحاول يقارن الـ Scan بنفسه."
+          },
+          "response": []
+        },
+        {
+          "name": "Compare Missing Scan returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Missing comparison scan returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error says a scan is missing', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/compare/{{scanId}}/{{missingScanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "compare",
+                "{{scanId}}",
+                "{{missingScanId}}"
+              ]
+            },
+            "description": "يقارن Scan موجود مع ID مش موجود."
+          },
+          "response": []
+        },
+        {
+          "name": "Set Baseline without JSON Content-Type returns 415",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Missing JSON Content-Type returns 415', function () {",
+                  "    pm.response.to.have.status(415);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error requires application/json', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('application/json');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"scanId\": {{scanId}}}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يبعت PUT من غير Content-Type: application/json."
+          },
+          "response": []
+        },
+        {
+          "name": "Set Baseline without scanId returns 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Missing scanId returns 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error explains scanId is required', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('scanId');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يبعت JSON فاضي من غير scanId."
+          },
+          "response": []
+        },
+        {
+          "name": "Set Baseline to Unknown Scan returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Unknown baseline scan returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Error rejects a scan not belonging to the project', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scanId\": 999999999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يحاول يعين Baseline على Scan مش موجود."
+          },
+          "response": []
+        },
+        {
+          "name": "GET Collection Route (POST only) returns 405",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('GET on create-scan route returns 405', function () {",
+                  "    pm.response.to.have.status(405);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Allow Header",
+                  "// ============================================",
+                  "pm.test('Allow header says POST', function () {",
+                  "    pm.expect(pm.response.headers.get('Allow')).to.eql('POST');",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 3. Error Message",
+                  "// ============================================",
+                  "pm.test('Method rejection is explained', function () {",
+                  "    pm.expect(pm.response.text()).to.include('Method not allowed');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans"
+              ]
+            },
+            "description": "يبعت GET على مسار الإنشاء (POST only) ويتأكد من 405."
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH Scan (unsupported) returns 405",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('PATCH scan returns 405', function () {",
+                  "    pm.response.to.have.status(405);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Allow Header",
+                  "// ============================================",
+                  "pm.test('Scan route allows GET only', function () {",
+                  "    pm.expect(pm.response.headers.get('Allow')).to.eql('GET');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/{{scanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "{{scanId}}"
+              ]
+            },
+            "description": "يبعت PATCH (مش مدعوم) ويتأكد من 405."
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE Scan (unsupported) returns 405",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('DELETE scan returns 405', function () {",
+                  "    pm.response.to.have.status(405);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Allow Header",
+                  "// ============================================",
+                  "pm.test('Scan route allows GET only', function () {",
+                  "    pm.expect(pm.response.headers.get('Allow')).to.eql('GET');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/scans/{{scanId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "scans",
+                "{{scanId}}"
+              ]
+            },
+            "description": "يبعت DELETE (مش مدعوم) ويتأكد من 405."
+          },
+          "response": []
+        },
+        {
+          "name": "POST Baseline (unsupported) returns 405",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('POST to baseline returns 405', function () {",
+                  "    pm.response.to.have.status(405);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Allow Header",
+                  "// ============================================",
+                  "pm.test('Baseline allows GET and PUT only', function () {",
+                  "    pm.expect(pm.response.headers.get('Allow')).to.eql('GET, PUT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يبعت POST على مسار الـ Baseline (اللي بيدعم GET + PUT فقط)."
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown Route returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// ============================================",
+                  "// 1. Status Code",
+                  "// ============================================",
+                  "pm.test('Unknown route returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "// ============================================",
+                  "// 2. Error Message",
+                  "// ============================================",
+                  "pm.test('Plain text explains not found', function () {",
+                  "    pm.expect(pm.response.text()).to.include('Not found.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/not-a-real-route",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "not-a-real-route"
+              ]
+            },
+            "description": "يبعت مسار مش موجود خالص."
+          },
+          "response": []
+        }
+      ],
+      "description": "اختبارات سلبية (Negative Tests). كلها آمنة ومش بتغير بيانات محفوظة.\nبتختبر الـ validation والـ method restrictions (405)."
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080"
+    },
+    {
+      "key": "projectId",
+      "value": ""
+    },
+    {
+      "key": "scanId",
+      "value": ""
+    },
+    {
+      "key": "missingScanId",
+      "value": "999999999"
+    }
+  ]
+}
