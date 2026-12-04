@@ -22,6 +22,8 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -320,17 +322,17 @@ public class CleanCheckGUI extends Application {
     // =========================================================
     private VBox createHeader(Stage stage) {
 
-        // Figma top bar: logo + brand | project | actions
-        CleanCheckLogo logo = new CleanCheckLogo(40);
-
-        Label title = new Label("CleanCheck");
-        title.setStyle("-fx-text-fill: white; -fx-font-size: 18px; -fx-font-weight: bold;");
-        Label subtitle = new Label("Code Analysis Tool");
-        subtitle.setStyle("-fx-text-fill: #94A3B8; -fx-font-size: 11px;");
-        VBox titleBox = new VBox(0, title, subtitle);
+        // Use the transparent project logo so the wordmark and tagline stay visible.
+        Image logoImage = new Image(CleanCheckGUI.class
+                .getResource("/com/cleancheck/ui/cleancheck-logo-transparent.png").toExternalForm(), true);
+        ImageView logo = new ImageView(logoImage);
+        logo.setFitWidth(140);
+        logo.setFitHeight(126);
+        logo.setPreserveRatio(true);
+        logo.setSmooth(true);
 
         Region vline = new Region();
-        vline.setPrefSize(1, 28);
+        vline.setPrefSize(1, 126);
         vline.setStyle("-fx-background-color: #334155;");
 
         if (projectLabel == null) {
@@ -354,9 +356,9 @@ public class CleanCheckGUI extends Application {
         startButton = button("Scan", "#4F46E5");
         startButton.setOnAction(e -> startAnalysis());
 
-        HBox topBar = new HBox(14, logo, titleBox, vline, projectLabel, spacer, themeButton, chooseButton, reportButton, startButton);
+        HBox topBar = new HBox(14, logo, vline, projectLabel, spacer, themeButton, chooseButton, reportButton, startButton);
         topBar.setAlignment(Pos.CENTER_LEFT);
-        topBar.setPadding(new Insets(14, 24, 14, 24));
+        topBar.setPadding(new Insets(8, 24, 8, 24));
         topBar.setStyle(GuiTheme.headerStyle());
 
         if (statusLabel == null) {

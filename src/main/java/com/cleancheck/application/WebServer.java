@@ -86,7 +86,8 @@ public final class WebServer {
                 new ThreadPoolExecutor.CallerRunsPolicy());
         server.setExecutor(executor);
         DashboardCaches dashboardCaches = new DashboardCaches();
-        server.createContext("/", exchange -> route(exchange, normalizedProject, dashboardCaches));
+        ApiAuthManager authManager = new ApiAuthManager();
+        server.createContext("/", exchange -> route(exchange, normalizedProject, dashboardCaches, authManager));
         try {
             server.start();
             return new RunningServer(server, executor);
@@ -106,7 +107,7 @@ public final class WebServer {
         }
     }
 
-    private static void route(HttpExchange exchange, Path project, DashboardCaches dashboardCaches) throws IOException {
+    private static void route(HttpExchange exchange, Path project, DashboardCaches dashboardCaches, ApiAuthManager authManager) throws IOException {
         String host = exchange.getRequestHeaders().getFirst("Host");
         if (!isLocalHost(host)) {
             respond(exchange, 403, "text/plain; charset=utf-8", "Only local Host values are accepted.");
@@ -114,6 +115,58 @@ public final class WebServer {
         }
         String requestPath = exchange.getRequestURI().getPath();
         String requestMethod = exchange.getRequestMethod();
+        if ("/api/v1/health".equals(requestPath)) {
+            if (!"GET".equals(requestMethod)) {
+                exchange.getResponseHeaders().set("Allow", "GET");
+                respond(exchange, 405, "application/json; charset=utf-8", "{\"error\":\"Method not allowed.\"}");
+            } else {
+                respond(exchange, 200, "application/json; charset=utf-8", "{\"status\":\"UP\"}");
+            }
+            return;
+        }
+        if ("/api/v1/auth/login".equals(requestPath)) {
+            if (!"POST".equals(requestMethod)) {
+                exchange.getResponseHeaders().set("Allow", "POST");
+                respond(exchange, 405, "application/json; charset=utf-8", "{\"error\":\"Method not allowed.\"}");
+            } else {
+                handleLogin(exchange, authManager);
+            }
+            return;
+        }
+        if (requestPath.startsWith("/api/v1/")) {
+            if (!authManager.isConfigured()) {
+                respond(exchange, 503, "application/json; charset=utf-8",
+                        "{\"error\":\"API authentication is not configured. Set CLEANCHECK_API_USERNAME and CLEANCHECK_API_PASSWORD.\"}");
+                return;
+            }
+            ApiAuthManager.Principal principal = authManager.authenticate(exchange.getRequestHeaders().getFirst("Authorization"));
+            if (principal == null) {
+                exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer realm=\"CleanCheck API\"");
+                respond(exchange, 401, "application/json; charset=utf-8", "{\"error\":\"Missing, invalid, or expired bearer token.\"}");
+                return;
+            }
+            if ("/api/v1/auth/me".equals(requestPath)) {
+                if (!"GET".equals(requestMethod)) {
+                    exchange.getResponseHeaders().set("Allow", "GET");
+                    respond(exchange, 405, "application/json; charset=utf-8", "{\"error\":\"Method not allowed.\"}");
+                } else {
+                    respond(exchange, 200, "application/json; charset=utf-8",
+                            "{\"username\":" + quote(principal.username()) + ",\"expiresAt\":" + principal.expiresAtEpochSecond() + "}");
+                }
+                return;
+            }
+            if ("/api/v1/auth/logout".equals(requestPath)) {
+                if (!"POST".equals(requestMethod)) {
+                    exchange.getResponseHeaders().set("Allow", "POST");
+                    respond(exchange, 405, "application/json; charset=utf-8", "{\"error\":\"Method not allowed.\"}");
+                } else {
+                    authManager.revoke(exchange.getRequestHeaders().getFirst("Authorization"));
+                    exchange.sendResponseHeaders(204, -1);
+                    exchange.close();
+                }
+                return;
+            }
+        }
         if ("/api/v1/scans".equals(requestPath)) {
             if (!"POST".equals(requestMethod)) {
                 exchange.getResponseHeaders().set("Allow", "POST");
@@ -132,9 +185,13 @@ public final class WebServer {
                 handleGetProjectBaseline(exchange, projectId);
             } else if ("PUT".equals(requestMethod)) {
                 handleSetProjectBaseline(exchange, projectId);
+            } else if ("PATCH".equals(requestMethod)) {
+                handlePatchProjectBaseline(exchange, projectId);
+            } else if ("DELETE".equals(requestMethod)) {
+                handleDeleteProjectBaseline(exchange, projectId);
             } else {
-                exchange.getResponseHeaders().set("Allow", "GET, PUT");
-                respond(exchange, 405, "text/plain; charset=utf-8", "Method not allowed.");
+                exchange.getResponseHeaders().set("Allow", "GET, PUT, PATCH, DELETE");
+                respond(exchange, 405, "application/json; charset=utf-8", "{\"error\":\"Method not allowed.\"}");
             }
             return;
         }
@@ -176,6 +233,67 @@ public final class WebServer {
             default ->
                 respond(exchange, 404, "text/plain; charset=utf-8", "Not found.");
         }
+    }
+
+    private static void handleLogin(HttpExchange exchange, ApiAuthManager authManager) throws IOException {
+        if (!authManager.isConfigured()) {
+            respond(exchange, 503, "application/json; charset=utf-8",
+                    "{\"error\":\"API authentication is not configured. Set CLEANCHECK_API_USERNAME and CLEANCHECK_API_PASSWORD.\"}");
+            return;
+        }
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json")) {
+            respond(exchange, 415, "application/json; charset=utf-8", "{\"error\":\"Content-Type must be application/json.\"}");
+            return;
+        }
+        byte[] body = exchange.getRequestBody().readNBytes(4097);
+        if (body.length > 4096) {
+            respond(exchange, 413, "application/json; charset=utf-8", "{\"error\":\"Request body is too large.\"}");
+            return;
+        }
+        String json = new String(body, StandardCharsets.UTF_8);
+        String username = jsonStringField(json, "username");
+        String password = jsonStringField(json, "password");
+        if (username == null || password == null) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"JSON body must include username and password strings.\"}");
+            return;
+        }
+        ApiAuthManager.IssuedToken token = authManager.login(username, password);
+        if (token == null) {
+            respond(exchange, 401, "application/json; charset=utf-8", "{\"error\":\"Invalid username or password.\"}");
+            return;
+        }
+        respond(exchange, 200, "application/json; charset=utf-8",
+                "{\"accessToken\":\"" + token.value() + "\",\"tokenType\":\"Bearer\",\"expiresIn\":" + token.expiresInSeconds() + "}");
+    }
+
+    private static String jsonStringField(String json, String field) {
+        Matcher matcher = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
+        if (!matcher.find()) return null;
+        String raw = matcher.group(1);
+        StringBuilder decoded = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c != '\\') { decoded.append(c); continue; }
+            if (++i >= raw.length()) return null;
+            char escaped = raw.charAt(i);
+            switch (escaped) {
+                case '\\', '"', '/' -> decoded.append(escaped);
+                case 'b' -> decoded.append('\b');
+                case 'f' -> decoded.append('\f');
+                case 'n' -> decoded.append('\n');
+                case 'r' -> decoded.append('\r');
+                case 't' -> decoded.append('\t');
+                case 'u' -> {
+                    if (i + 4 >= raw.length()) return null;
+                    try { decoded.append((char) Integer.parseInt(raw.substring(i + 1, i + 5), 16)); }
+                    catch (NumberFormatException malformed) { return null; }
+                    i += 4;
+                }
+                default -> { return null; }
+            }
+        }
+        return decoded.toString();
     }
 
     private static void handleHome(HttpExchange exchange, Path defaultProject) throws IOException {
@@ -572,6 +690,66 @@ public final class WebServer {
         }
         respond(exchange, 200, "application/json; charset=utf-8",
                 "{\"projectId\":" + projectId + ",\"baselineScanId\":" + scanId + ",\"updated\":true}");
+    }
+
+    private static void handlePatchProjectBaseline(HttpExchange exchange, String projectIdText) throws IOException {
+        final int projectId;
+        try { projectId = parsePositiveId(projectIdText); }
+        catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Project ID must be a positive integer.\"}");
+            return;
+        }
+        int scanId = readScanIdBody(exchange);
+        if (scanId < 0) return;
+        if (!new ScanRepository().updateBaseline(projectId, scanId)) {
+            respond(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"Baseline not found, or scan does not belong to this project. Use PUT to create a baseline.\"}");
+            return;
+        }
+        respond(exchange, 200, "application/json; charset=utf-8",
+                "{\"projectId\":" + projectId + ",\"baselineScanId\":" + scanId + ",\"updated\":true}");
+    }
+
+    private static int readScanIdBody(HttpExchange exchange) throws IOException {
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json")) {
+            respond(exchange, 415, "application/json; charset=utf-8", "{\"error\":\"Content-Type must be application/json.\"}");
+            return -1;
+        }
+        byte[] body = exchange.getRequestBody().readNBytes(4097);
+        if (body.length > 4096) {
+            respond(exchange, 413, "application/json; charset=utf-8", "{\"error\":\"Request body is too large.\"}");
+            return -1;
+        }
+        Matcher matcher = Pattern.compile("\"scanId\"\\s*:\\s*(\\d+)").matcher(new String(body, StandardCharsets.UTF_8));
+        if (!matcher.find()) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"JSON body must include a positive scanId.\"}");
+            return -1;
+        }
+        String id = matcher.group(1);
+        if (matcher.find()) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"JSON body must include scanId only once.\"}");
+            return -1;
+        }
+        try { return parsePositiveId(id); }
+        catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"scanId must be a positive integer.\"}");
+            return -1;
+        }
+    }
+
+    private static void handleDeleteProjectBaseline(HttpExchange exchange, String projectIdText) throws IOException {
+        final int projectId;
+        try { projectId = parsePositiveId(projectIdText); }
+        catch (NumberFormatException invalidId) {
+            respond(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Project ID must be a positive integer.\"}");
+            return;
+        }
+        if (!new ScanRepository().deleteBaseline(projectId)) {
+            respond(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"Baseline not found.\"}");
+            return;
+        }
+        exchange.sendResponseHeaders(204, -1);
+        exchange.close();
     }
 
     private record StoredScan(int scanId, int projectId, int score, int totalIssues,

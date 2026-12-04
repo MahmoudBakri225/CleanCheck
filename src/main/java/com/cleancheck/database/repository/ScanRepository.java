@@ -179,6 +179,36 @@ public class ScanRepository {
         }
     }
 
+    public boolean updateBaseline(int projectId, int scanId) {
+        String sql = """
+                UPDATE Baseline
+                SET ScanId = ?, CreatedAt = datetime('now')
+                WHERE ProjectId = ?
+                  AND EXISTS (SELECT 1 FROM Scan WHERE ScanId = ? AND ProjectId = ?)
+                """;
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, scanId);
+            statement.setInt(2, projectId);
+            statement.setInt(3, scanId);
+            statement.setInt(4, projectId);
+            return statement.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Unable to update baseline for project " + projectId + ".", e);
+        }
+    }
+
+    public boolean deleteBaseline(int projectId) {
+        String sql = "DELETE FROM Baseline WHERE ProjectId = ?";
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, projectId);
+            return statement.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Unable to delete baseline for project " + projectId + ".", e);
+        }
+    }
+
     /*
      * =========================================================
      * GET BASELINE SCAN

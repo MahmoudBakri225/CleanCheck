@@ -37,10 +37,17 @@ class WebServerApiTest {
     private URI baseUri;
     private Path project;
     private String previousDatabasePath;
+    private String previousAuthUsername;
+    private String previousAuthPassword;
+    private String accessToken;
 
     @BeforeEach
     void startServer() throws Exception {
         previousDatabasePath = System.getProperty("cleancheck.database.path");
+        previousAuthUsername = System.getProperty("cleancheck.api.username");
+        previousAuthPassword = System.getProperty("cleancheck.api.password");
+        System.setProperty("cleancheck.api.username", "cleancheck-test-user");
+        System.setProperty("cleancheck.api.password", "test-password-12345");
         System.setProperty("cleancheck.database.path",
                 temporaryDirectory.resolve("database/cleancheck.db").toString());
         project = Files.createDirectory(temporaryDirectory.resolve("sample-project"));
@@ -48,6 +55,7 @@ class WebServerApiTest {
         int port = runningServer.server().getAddress().getPort();
         baseUri = URI.create("http://127.0.0.1:" + port);
         client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        accessToken = login();
     }
 
     @AfterEach
@@ -60,6 +68,26 @@ class WebServerApiTest {
         } else {
             System.setProperty("cleancheck.database.path", previousDatabasePath);
         }
+        restoreProperty("cleancheck.api.username", previousAuthUsername);
+        restoreProperty("cleancheck.api.password", previousAuthPassword);
+    }
+
+    private static void restoreProperty(String name, String value) {
+        if (value == null) System.clearProperty(name);
+        else System.setProperty(name, value);
+    }
+
+    private String login() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(baseUri.resolve("/api/v1/auth/login"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"cleancheck-test-user\",\"password\":\"test-password-12345\"}"))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+        Matcher matcher = Pattern.compile("\"accessToken\"\\s*:\\s*\"([^\"]+)\"").matcher(response.body());
+        assertTrue(matcher.find(), "Login response should include an access token");
+        return matcher.group(1);
     }
 
     @Test
@@ -70,6 +98,7 @@ class WebServerApiTest {
 
         HttpRequest request = HttpRequest.newBuilder(baseUri.resolve("/api/v1/scans"))
                 .timeout(Duration.ofSeconds(30))
+                .header("Authorization", "Bearer " + accessToken)
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -98,6 +127,7 @@ class WebServerApiTest {
         HttpRequest setBaselineRequest = HttpRequest.newBuilder(baseUri.resolve("/api/v1/projects/" + projectId + "/baseline"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + accessToken)
                 .PUT(HttpRequest.BodyPublishers.ofString("{\"scanId\":" + scanId + "}"))
                 .build();
         HttpResponse<String> setBaselineResponse = client.send(setBaselineRequest, HttpResponse.BodyHandlers.ofString());
@@ -110,6 +140,7 @@ class WebServerApiTest {
 
         HttpRequest secondScanRequest = HttpRequest.newBuilder(baseUri.resolve("/api/v1/scans"))
                 .timeout(Duration.ofSeconds(30))
+                .header("Authorization", "Bearer " + accessToken)
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
         HttpResponse<String> secondScanResponse = client.send(secondScanRequest, HttpResponse.BodyHandlers.ofString());
@@ -222,6 +253,7 @@ class WebServerApiTest {
     void nonGetMethodReturnsMethodNotAllowed() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(baseUri.resolve("/api/v1/health"))
                 .timeout(Duration.ofSeconds(5))
+                .header("Authorization", "Bearer " + accessToken)
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
 
@@ -238,6 +270,7 @@ class WebServerApiTest {
         runningServer = WebServer.start(temporaryDirectory.resolve("missing-project"), 0);
         int port = runningServer.server().getAddress().getPort();
         baseUri = URI.create("http://127.0.0.1:" + port);
+        accessToken = login();
 
         HttpResponse<String> response = get("/api/v1/scan");
 
@@ -291,6 +324,7 @@ class WebServerApiTest {
     private HttpResponse<String> get(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(baseUri.resolve(path))
                 .timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + accessToken)
                 .GET()
                 .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
