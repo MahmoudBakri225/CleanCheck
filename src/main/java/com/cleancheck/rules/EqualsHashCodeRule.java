@@ -38,12 +38,17 @@ public class EqualsHashCodeRule implements Rule {
                     continue;
                 }
                 var equals = type.getMethods().stream()
-                        .filter(m -> m.getNameAsString().equals("equals")
+                        .filter(m -> !m.isStatic()
+                                && m.getNameAsString().equals("equals")
                                 && m.getParameters().size() == 1
-                                && m.getParameter(0).getType().asString().matches("(java\\.lang\\.)?Object"))
+                                && m.getParameter(0).getType().asString()
+                                        .replaceAll("@[A-Za-z_.$][\\w.$]*(?:\\([^)]*\\))?\\s*", "")
+                                        .matches("(java\\.lang\\.)?Object"))
                         .findFirst();
                 var hashCode = type.getMethods().stream()
-                        .filter(m -> m.getNameAsString().equals("hashCode") && m.getParameters().isEmpty())
+                        .filter(m -> !m.isStatic()
+                                && m.getNameAsString().equals("hashCode")
+                                && m.getParameters().isEmpty())
                         .findFirst();
 
                 if (equals.isPresent() && hashCode.isEmpty() && !isIdentity(equals.get())) {

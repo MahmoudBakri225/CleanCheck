@@ -82,11 +82,17 @@ public final class JavaAst {
     }
 
     private static Optional<String> parseErrorUncached(String source) {
-        if (source == null || source.isBlank() || parse(source).isPresent()) {
+        if (source == null || source.isBlank()) {
             return Optional.empty();
         }
         try {
             ParseResult<CompilationUnit> result = newParser().parse(source);
+            if (result.isSuccessful() && result.getResult().isPresent()) {
+                return Optional.empty();
+            }
+            if (parseStrict(normalizeCommonTypos(source)).isPresent()) {
+                return Optional.empty();
+            }
             if (!result.getProblems().isEmpty()) {
                 Problem problem = result.getProblems().get(0);
                 int line = problem.getLocation()
@@ -139,6 +145,21 @@ public final class JavaAst {
 
     public static int line(com.github.javaparser.ast.Node node) {
         return node.getBegin().map(p -> p.line).orElse(1);
+    }
+
+    /** Finds the nearest enclosing AST node of {@code type} without triggering varargs generic-array warnings. */
+    public static <T extends com.github.javaparser.ast.Node> Optional<T> ancestor(
+            com.github.javaparser.ast.Node node,
+            Class<T> type
+    ) {
+        com.github.javaparser.ast.Node current = node == null ? null : node.getParentNode().orElse(null);
+        while (current != null) {
+            if (type.isInstance(current)) {
+                return Optional.of(type.cast(current));
+            }
+            current = current.getParentNode().orElse(null);
+        }
+        return Optional.empty();
     }
 
     private static String normalizeCommonTypos(String source) {

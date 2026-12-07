@@ -57,18 +57,25 @@ public class UnclosedResourceRule implements Rule {
                     continue;
                 }
                 String variable = assignedLocal(creation);
-                BlockStmt scope = creation.findAncestor(BlockStmt.class).orElse(null);
-                if (variable == null || scope == null) {
+                BlockStmt immediateBlock = JavaAst.ancestor(creation, BlockStmt.class).orElse(null);
+                if (variable == null || immediateBlock == null) {
                     continue; // returned, passed on, wrapped or stored in a field: someone else owns it
                 }
-                boolean closed = scope.findAll(MethodCallExpr.class).stream()
+                // Check the enclosing callable block when declared outside a try/finally so sibling finally blocks count.
+                Node searchScope = JavaAst.ancestor(creation, com.github.javaparser.ast.body.CallableDeclaration.class)
+                        .map(c -> (Node) c)
+                        .orElse(immediateBlock);
+                boolean closed = searchScope.findAll(MethodCallExpr.class).stream()
                         .anyMatch(call -> call.getNameAsString().equals("close")
                                 && call.getScope().orElse(null) instanceof NameExpr n
                                 && n.getNameAsString().equals(variable));
-                boolean returned = scope.findAll(ReturnStmt.class).stream()
-                        .flatMap(statement -> statement.findAll(NameExpr.class).stream())
-                        .anyMatch(name -> name.getNameAsString().equals(variable));
-                if (returned) {
+                boolean inTryWithResourcesVar = searchScope.findAll(com.github.javaparser.ast.stmt.TryStmt.class).stream()
+                        .anyMatch(t -> t.getResources().stream()
+                                .anyMatch(res -> res instanceof NameExpr n && n.getNameAsString().equals(variable)));
+                boolean returnedDirectly = immediateBlock.findAll(ReturnStmt.class).stream()
+                        .flatMap(statement -> statement.getExpression().stream())
+                        .anyMatch(expr -> expr instanceof NameExpr n && n.getNameAsString().equals(variable));
+                if (returnedDirectly || inTryWithResourcesVar) {
                     continue;
                 }
                 if (!closed) {
@@ -89,10 +96,16 @@ public class UnclosedResourceRule implements Rule {
     }
 
     private static boolean isSystemStream(ObjectCreationExpr creation) {
-        return creation.getArguments().stream()
-                .anyMatch(arg -> arg.toString().equals("System.in")
-                        || arg.toString().equals("System.out")
-                        || arg.toString().equals("System.err"));
+        for (var arg : creation.getArguments()) {
+            String text = arg.toString();
+            if (text.equals("System.in") || text.equals("System.out") || text.equals("System.err")) {
+                return true;
+            }
+            if (arg instanceof ObjectCreationExpr nested && isSystemStream(nested)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** True when the creation sits inside a try-with-resources resource declaration. */

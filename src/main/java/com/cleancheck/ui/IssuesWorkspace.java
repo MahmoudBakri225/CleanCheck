@@ -3,9 +3,7 @@ package com.cleancheck.ui;
 import static com.cleancheck.ui.GuiTheme.*;
 import static com.cleancheck.ui.UiKit.*;
 
-import com.cleancheck.fix.FixEngine;
 import com.cleancheck.rules.RuleEducation;
-import javafx.scene.control.Separator;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -20,18 +18,12 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.input.MouseButton;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -61,6 +53,7 @@ final class IssuesWorkspace {
 
     TextArea suggestionArea;
     Button applyFixButton;
+    Button fixAllButton;
     Button rollbackFixButton;
     Label verificationLabel;
     Label impactLabel;
@@ -69,6 +62,7 @@ final class IssuesWorkspace {
     private final CodeReviewPanel codeReview;
     private final Runnable onApplyFix;
     private final Runnable onRollback;
+    private final Runnable onFixAll;
     private final Supplier<Path> projectPath;
     private final StatusSink status;
     private final Supplier<Boolean> busy;
@@ -78,6 +72,7 @@ final class IssuesWorkspace {
             CodeReviewPanel codeReview,
             Runnable onApplyFix,
             Runnable onRollback,
+            Runnable onFixAll,
             Supplier<Path> projectPath,
             StatusSink status,
             Supplier<Boolean> busy) {
@@ -85,6 +80,7 @@ final class IssuesWorkspace {
         this.codeReview = codeReview;
         this.onApplyFix = onApplyFix;
         this.onRollback = onRollback;
+        this.onFixAll = onFixAll;
         this.projectPath = projectPath;
         this.status = status;
         this.busy = busy;
@@ -228,6 +224,10 @@ final class IssuesWorkspace {
                 "Run a scan from the top bar, or change the filters."));
 
         issuesTable.setCellFactory(lv -> new ListCell<IssueRow>() {
+            {
+                selectedProperty().addListener((o, was, is) -> restyle());
+            }
+
             @Override
             protected void updateItem(IssueRow item, boolean emptyCell) {
                 super.updateItem(item, emptyCell);
@@ -279,7 +279,6 @@ final class IssuesWorkspace {
                 setGraphic(row);
                 setText(null);
                 restyle();
-                selectedProperty().addListener((o, was, is) -> restyle());
             }
 
             private void restyle() {
@@ -366,12 +365,16 @@ final class IssuesWorkspace {
         verificationLabel.setWrapText(true);
         verificationLabel.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 12px;");
 
-        Button fixAllButton = button("⚡  Fix All Auto-Fixable", "#7C3AED");
+        fixAllButton = button("⚡  Fix All Auto-Fixable", "#7C3AED");
         fixAllButton.setPrefHeight(44);
         fixAllButton.setTooltip(new javafx.scene.control.Tooltip(
                 "Apply auto-fixes to all auto-fixable issues in one pass.\n"
                 + "A confirmation dialog will appear before any file is changed."));
         fixAllButton.setOnAction(e -> {
+            if (Boolean.TRUE.equals(busy.get())) {
+                status.message("Wait for the current project operation to finish.", WARNING);
+                return;
+            }
             long fixableCount = allIssues.stream()
                     .filter(r -> !"Fixed".equalsIgnoreCase(r.getStatus()) && r.isAutoFixable())
                     .count();
@@ -399,13 +402,9 @@ final class IssuesWorkspace {
             if (answer.isEmpty() || answer.get() != javafx.scene.control.ButtonType.OK) {
                 return;
             }
-            // apply one at a time — reuses the existing single-fix flow
-            allIssues.stream()
-                    .filter(r -> !"Fixed".equalsIgnoreCase(r.getStatus()) && r.isAutoFixable())
-                    .forEach(r -> {
-                        issuesTable.getSelectionModel().select(r);
-                        onApplyFix.run();
-                    });
+            if (onFixAll != null) {
+                onFixAll.run();
+            }
         });
 
         Region bsp = new Region();
@@ -639,35 +638,6 @@ final class IssuesWorkspace {
     void applySeverityFilter() {
         applyIssuesFilter();
     }
-
-
-    // =========================================================
-    // SMALL UI HELPERS
-    // =========================================================
-    private String severityColor(
-            String severity
-    ) {
-
-        if (severity == null) {
-            return TEXT;
-        }
-
-        switch (severity.toUpperCase()) {
-
-            case "CRITICAL":
-                return CRITICAL;
-
-            case "WARNING":
-                return WARNING;
-
-            case "INFO":
-                return INFO;
-
-            default:
-                return TEXT;
-        }
-    }
-
 
     void updateRollbackAvailability() {
         // filled by GUI via setRollbackUpdater

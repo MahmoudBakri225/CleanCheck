@@ -21,10 +21,9 @@ import java.util.List;
  * design keeps external dependencies at zero — Java's built-in string
  * operations are used instead of a JSON library.
  *
- * <h3>CLI usage (via CiRunner):</h3>
+ * <h3>Java API usage:</h3>
  * <pre>
- *   --export-baseline /output/baseline.json
- *   --import-baseline /input/baseline.json
+ *   BaselineExportService.export(projectPath, Path.of("baseline.json"));
  * </pre>
  */
 public final class BaselineExportService {

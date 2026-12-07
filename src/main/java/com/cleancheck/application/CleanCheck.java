@@ -191,7 +191,7 @@ public class CleanCheck {
             return new Outcome(EXIT_OK, initialAnalysis.withRegression(
                     buildRegressionSummary(projectId, baselineScanId, comparison)));
 
-        } catch (Exception exception) {
+        } catch (java.io.IOException | java.sql.SQLException | RuntimeException exception) {
 
             String detail = exception.getMessage();
             if (detail == null || detail.isBlank()) {
@@ -352,7 +352,7 @@ public class CleanCheck {
             IssueComparisonService regressionComparisonService = new IssueComparisonService();
 
             IssueComparisonService.ComparisonResult regressionResult = regressionComparisonService
-                            .compareScans(
+                            .compareScansAndPrint(
                                     baselineScanId,
                                     currentInitialScanId
                             );

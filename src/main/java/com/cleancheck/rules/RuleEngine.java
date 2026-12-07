@@ -135,9 +135,23 @@ public class RuleEngine {
         Map<String, IgnoreDirectives> directives = new HashMap<>();
         List<Warning> result = new ArrayList<>();
         for (Warning warning : found) {
+            if (warning == null || warning.getRuleName() == null) {
+                continue;
+            }
             IgnoreDirectives ignore = directives.computeIfAbsent(
                     warning.getFileName(),
-                    file -> IgnoreDirectives.parse(sources.get(file)));
+                    file -> {
+                        String fileSource = sources.get(file);
+                        if (fileSource == null) {
+                            return IgnoreDirectives.parse(null);
+                        }
+                        JavaAst.beginFile(fileSource);
+                        try {
+                            return IgnoreDirectives.parse(fileSource);
+                        } finally {
+                            JavaAst.endFile();
+                        }
+                    });
             if (ignore.suppresses(warning.getLineNumber(), warning.getRuleName())) {
                 continue;
             }

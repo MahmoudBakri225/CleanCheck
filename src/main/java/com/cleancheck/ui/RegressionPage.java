@@ -60,7 +60,7 @@ public final class RegressionPage {
             int projectId = repository.findProjectId(path);
             List<ScanSummary> scans = projectId < 0 ? List.of() : repository.findLatest(projectId, TREND_SCANS);
             show(scans, null);
-        } catch (Exception ex) {
+        } catch (java.sql.SQLException ex) {
             show(List.of(), "Unable to load regression data: " + ex.getMessage());
         }
     }

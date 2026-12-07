@@ -39,7 +39,11 @@ public class MagicNumberRule implements Rule {
             Set<Integer> constantLines = new HashSet<>();
             for (FieldDeclaration field : cu.findAll(FieldDeclaration.class)) {
                 if (field.isFinal()) {
-                    constantLines.add(JavaAst.line(field));
+                    int start = JavaAst.line(field);
+                    int end = field.getEnd().map(p -> p.line).orElse(start);
+                    for (int ln = start; ln <= end; ln++) {
+                        constantLines.add(ln);
+                    }
                 }
             }
 
@@ -80,6 +84,15 @@ public class MagicNumberRule implements Rule {
                 String value = lit.getValue();
                 if (ALLOWED.contains(value)) {
                     continue;
+                }
+                try {
+                    String numeric = (value.endsWith("L") || value.endsWith("l"))
+                            ? value.substring(0, value.length() - 1) : value;
+                    if (Math.abs(Long.parseLong(numeric)) < 3L) {
+                        continue;
+                    }
+                } catch (NumberFormatException notDecimalLong) {
+                    // hex/binary/underscore literal falls through
                 }
                 int line = JavaAst.line(lit);
                 if (constantLines.contains(line) || isInFinalLocalDeclaration(lit) || reported.contains(line)
@@ -146,11 +159,18 @@ public class MagicNumberRule implements Rule {
 
     private static boolean contains(com.github.javaparser.ast.Node ancestor,
             com.github.javaparser.ast.Node candidate) {
-        return ancestor == candidate || ancestor.findAll(com.github.javaparser.ast.Node.class).contains(candidate);
+        com.github.javaparser.ast.Node current = candidate;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            current = current.getParentNode().orElse(null);
+        }
+        return false;
     }
 
     private static boolean isInFinalLocalDeclaration(com.github.javaparser.ast.Node literal) {
-        return literal.findAncestor(com.github.javaparser.ast.expr.VariableDeclarationExpr.class)
+        return JavaAst.ancestor(literal, com.github.javaparser.ast.expr.VariableDeclarationExpr.class)
                 .map(com.github.javaparser.ast.expr.VariableDeclarationExpr::isFinal)
                 .orElse(false);
     }

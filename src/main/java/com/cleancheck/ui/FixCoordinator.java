@@ -3,7 +3,6 @@ package com.cleancheck.ui;
 import static com.cleancheck.ui.GuiTheme.*;
 
 import com.cleancheck.application.ProjectAnalyzer;
-import com.cleancheck.fix.FixEngine;
 import com.cleancheck.fix.VerifiedFix;
 import com.cleancheck.fix.FixVerificationService;
 import javafx.concurrent.Task;
@@ -12,9 +11,6 @@ import javafx.scene.control.Button;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * Verified fix + rollback workflow extracted from {@link CleanCheckGUI}.
@@ -24,19 +20,26 @@ final class FixCoordinator {
     record FixExecution(Path javaFile, int issueLine, VerifiedFix.Outcome outcome) {
     }
 
-    interface Host {
+    interface StateAccess {
         Path projectPath();
         boolean analysisRunning();
         boolean fixRunning();
         void setFixRunning(boolean value);
+        boolean analysisRunningOrFix();
+    }
+
+    interface UiAccess {
         void setStatus(String text, String color);
         void showAlert(String title, Alert.AlertType type, String message);
         Button startButton();
         IssuesWorkspace issues();
         void requestAnalysis();
-        boolean analysisRunningOrFix();
+        void requestAnalysis(boolean verifyLastFix);
         DashboardController dashboard();
         javafx.scene.layout.Pane rootPane();
+    }
+
+    interface Host extends StateAccess, UiAccess {
     }
 
     private final Host host;
@@ -151,6 +154,7 @@ final class FixCoordinator {
 
         host.setFixRunning(true);
         host.issues().applyFixButton.setDisable(true);
+        if (host.issues().fixAllButton != null) host.issues().fixAllButton.setDisable(true);
         host.startButton().setDisable(true);
         updateRollbackAvailability();
         host.setStatus("Applying and verifying the fix...", MUTED);
@@ -171,6 +175,7 @@ final class FixCoordinator {
         task.setOnSucceeded(event -> {
             host.setFixRunning(false);
             host.startButton().setDisable(false);
+            if (host.issues().fixAllButton != null) host.issues().fixAllButton.setDisable(false);
             updateRollbackAvailability();
             if (!analysisRoot.equals(host.projectPath())) {
                 host.setStatus("The fix completed for the earlier project selection. Select it again to review the result.", WARNING);
@@ -183,6 +188,7 @@ final class FixCoordinator {
             host.setFixRunning(false);
             host.startButton().setDisable(false);
             host.issues().applyFixButton.setDisable(false);
+            if (host.issues().fixAllButton != null) host.issues().fixAllButton.setDisable(false);
             updateRollbackAvailability();
             host.showAlert("Fix Error", Alert.AlertType.ERROR,
                     task.getException() == null ? "Fix failed." : task.getException().getMessage());
@@ -343,11 +349,143 @@ final class FixCoordinator {
                 host.setStatus("Rollback completed, but its temporary backup could not be removed: "
                         + cleanupFailure.getMessage(), WARNING);
             }
-            host.requestAnalysis();
-        } catch (Exception ex) {
+            host.requestAnalysis(false);
+        } catch (IOException | RuntimeException ex) {
             host.showAlert("Rollback Error", Alert.AlertType.ERROR, ex.getMessage());
             host.setStatus("Rollback failed.", CRITICAL);
         }
+    }
+
+    private record BulkFixItem(IssueRow issue, Path javaFile, int line, VerifiedFix.Outcome outcome) {
+    }
+
+    void applyAllAutoFixable() {
+        if (host.projectPath() == null || host.analysisRunning() || host.fixRunning()) {
+            return;
+        }
+        java.util.List<IssueRow> targets = host.issues().allIssues.stream()
+                .filter(r -> !"Fixed".equalsIgnoreCase(r.getStatus()) && r.isAutoFixable())
+                .toList();
+        if (targets.isEmpty()) {
+            return;
+        }
+        Path analysisRoot = host.projectPath();
+        host.setFixRunning(true);
+        host.issues().applyFixButton.setDisable(true);
+        if (host.issues().fixAllButton != null) host.issues().fixAllButton.setDisable(true);
+        host.startButton().setDisable(true);
+        updateRollbackAvailability();
+        host.setStatus("Applying " + targets.size() + " automatic fix(es)...", MUTED);
+
+        Task<java.util.List<BulkFixItem>> task = new Task<>() {
+            @Override
+            protected java.util.List<BulkFixItem> call() throws Exception {
+                ProjectAnalyzer analyzer = new ProjectAnalyzer();
+                java.util.List<BulkFixItem> results = new java.util.ArrayList<>();
+                java.util.Set<String> modifiedFiles = new java.util.HashSet<>();
+                for (IssueRow target : targets) {
+                    String fileName = target.getFile();
+                    String rule = target.getRule();
+                    Path javaFile = CodePreview.findJavaFile(analysisRoot, fileName);
+                    if (javaFile == null) {
+                        continue;
+                    }
+                    int line;
+                    try {
+                        line = Integer.parseInt(target.getLine().trim());
+                    } catch (NumberFormatException ignored) {
+                        line = -1;
+                    }
+                    // If an earlier fix in this batch changed the same file, lines may have shifted.
+                    if (modifiedFiles.contains(fileName)) {
+                        var fresh = analyzer.analyze(analysisRoot).warnings().stream()
+                                .filter(w -> fileName.equals(w.getFileName()) && rule.equalsIgnoreCase(w.getRuleName()))
+                                .findFirst();
+                        if (fresh.isPresent()) {
+                            line = fresh.get().getLineNumber();
+                        }
+                    }
+                    VerifiedFix.Outcome outcome = VerifiedFix.apply(analyzer, analysisRoot, javaFile, rule, line);
+                    if (outcome.applied()) {
+                        modifiedFiles.add(fileName);
+                    }
+                    results.add(new BulkFixItem(target, javaFile, line, outcome));
+                }
+                return results;
+            }
+        };
+
+        task.setOnSucceeded(event -> {
+            host.setFixRunning(false);
+            host.startButton().setDisable(false);
+            if (host.issues().fixAllButton != null) host.issues().fixAllButton.setDisable(false);
+            updateRollbackAvailability();
+            if (!analysisRoot.equals(host.projectPath())) {
+                host.setStatus("Bulk fix completed for the earlier project selection.", WARNING);
+                return;
+            }
+            int appliedCount = 0;
+            Path normalizedRoot = analysisRoot.toAbsolutePath().normalize();
+            for (BulkFixItem item : task.getValue()) {
+                if (!item.outcome().applied()) {
+                    continue;
+                }
+                appliedCount++;
+                lastFixBackup = item.outcome().backup();
+                lastFixProjectRoot = normalizedRoot;
+                lastFixedSource = item.javaFile().toAbsolutePath().normalize();
+                lastFixedFile = item.issue().getFile();
+                lastFixedRule = item.issue().getRule();
+                lastFixedLine = item.line();
+
+                FixSnapshot snap = new FixSnapshot(lastFixBackup, lastFixProjectRoot, lastFixedSource,
+                        lastFixedFile, lastFixedRule, lastFixedLine);
+                fixHistory.addFirst(snap);
+                if (fixHistory.size() > MAX_HISTORY) {
+                    FixSnapshot expired = fixHistory.removeLast();
+                    try {
+                        FixVerificationService.discardBackup(expired.projectRoot(), expired.backup());
+                    } catch (IOException ignored) {
+                        // best effort cleanup
+                    }
+                }
+                IssueRow fixedRow = item.issue().asFixed();
+                host.issues().resolvedIssues.removeIf(row -> row.getFile().equals(fixedRow.getFile())
+                        && row.getLine().equals(fixedRow.getLine())
+                        && row.getRule().equals(fixedRow.getRule()));
+                host.issues().resolvedIssues.add(0, fixedRow);
+                item.issue().setStatus("Fixed");
+            }
+            updateRollbackAvailability();
+            host.issues().applyIssuesFilter();
+            if (host.issues().issuesTable != null) {
+                host.issues().issuesTable.refresh();
+            }
+            if (appliedCount > 0) {
+                host.issues().verificationLabel.setText(
+                        "Verification: Applied " + appliedCount + " verified fix(es). Re-analyzing...");
+                host.setStatus("Applied " + appliedCount + " fix(es). Re-analyzing...", SUCCESS);
+                host.requestAnalysis(false);
+            } else {
+                host.issues().applyFixButton.setDisable(false);
+                host.setStatus("No automatic fixes could be verified and kept.", WARNING);
+            }
+        });
+
+        task.setOnFailed(event -> {
+            host.setFixRunning(false);
+            host.startButton().setDisable(false);
+            host.issues().applyFixButton.setDisable(false);
+            if (host.issues().fixAllButton != null) host.issues().fixAllButton.setDisable(false);
+            updateRollbackAvailability();
+            host.showAlert("Bulk Fix Error", Alert.AlertType.ERROR,
+                    task.getException() == null ? "Bulk fix failed." : task.getException().getMessage());
+            host.setStatus("Bulk fix failed.", CRITICAL);
+        });
+
+        Thread worker = new Thread(task, "cleancheck-bulk-fix");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     void updateRollbackAvailability() {

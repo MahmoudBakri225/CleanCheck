@@ -1,5 +1,7 @@
 package com.cleancheck.ui;
 
+import com.cleancheck.analysis.SourceTextIO;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -140,14 +142,14 @@ final class CodeReviewPanel {
 
     private VBox buildViewer(CodeSnippet snippet) {
         Map<Integer, String> gutter = new HashMap<>();
+        String normalizedTarget = lastFile == null ? null : lastFile.replace('\\', '/');
         for (IssueRow row : lastAll) {
-            if (row.getFile() != null && lastFile != null
-                    && row.getFile().replace('\\', '/').endsWith(
-                    lastFile.replace('\\', '/').substring(Math.max(0, lastFile.replace('\\', '/').lastIndexOf('/') + 1)))) {
+            if (row.getFile() != null && normalizedTarget != null
+                    && sameSourceFile(row.getFile().replace('\\', '/'), normalizedTarget)) {
                 try {
                     int ln = Integer.parseInt(row.getLine().replaceAll("[^0-9]", ""));
                     gutter.put(ln, row.getSeverity());
-                } catch (Exception unreadableLine) {
+                } catch (NumberFormatException unreadableLine) {
                     // A row without a usable line number simply gets no gutter marker.
                 }
             }
@@ -155,12 +157,14 @@ final class CodeReviewPanel {
 
         VBox lines = new VBox(0);
         int focus = snippet.focusLine();
+        JavaSyntax.State syntaxState = new JavaSyntax.State();
+        syntaxState.setInBlockComment(snippet.startsInBlockComment());
         for (int i = 0; i < snippet.lines().size(); i++) {
             int lineNo = snippet.firstLine() + i;
             String content = snippet.lines().get(i);
             boolean isFocus = lineNo == focus;
             String markerSeverity = gutter.get(lineNo);
-            lines.getChildren().add(lineRow(lineNo, content, isFocus, markerSeverity));
+            lines.getChildren().add(lineRow(lineNo, content, isFocus, markerSeverity, syntaxState));
             if (isFocus && lastFocus != null) {
                 lines.getChildren().add(annotation(lastFocus));
             }
@@ -180,15 +184,19 @@ final class CodeReviewPanel {
 
     private VBox buildEditor(CodeSnippet snippet) {
         String full;
+        Charset fileCharset = StandardCharsets.UTF_8;
         try {
             if (resolvedFile != null && Files.isRegularFile(resolvedFile)) {
-                full = Files.readString(resolvedFile, StandardCharsets.UTF_8);
+                SourceTextIO.Decoded decoded = SourceTextIO.read(resolvedFile);
+                full = decoded.text();
+                fileCharset = decoded.charset();
             } else {
                 full = String.join(System.lineSeparator(), snippet.lines());
             }
-        } catch (Exception ex) {
+        } catch (java.io.IOException ex) {
             full = String.join(System.lineSeparator(), snippet.lines());
         }
+        final Charset saveCharset = fileCharset;
 
         TextArea area = new TextArea(full);
         area.setStyle(FONT + "-fx-control-inner-background: #0F172A; -fx-text-fill: #E2E8F0;"
@@ -216,10 +224,10 @@ final class CodeReviewPanel {
                 return;
             }
             try {
-                Files.writeString(resolvedFile, area.getText(), StandardCharsets.UTF_8);
+                SourceTextIO.write(resolvedFile, area.getText(), saveCharset);
                 status.setText("Saved: " + resolvedFile.getFileName());
                 status.setStyle("-fx-font-size: 12px; -fx-text-fill: #059669;");
-            } catch (Exception ex) {
+            } catch (java.io.IOException ex) {
                 status.setText("Save failed: " + ex.getMessage());
                 status.setStyle("-fx-font-size: 12px; -fx-text-fill: #DC2626;");
             }
@@ -267,31 +275,44 @@ final class CodeReviewPanel {
         });
     }
 
+    private static boolean sameSourceFile(String candidate, String target) {
+        if (candidate.equals(target)) {
+            return true;
+        }
+        if (!target.contains("/") && candidate.endsWith("/" + target)) {
+            return true;
+        }
+        return !candidate.contains("/") && target.endsWith("/" + candidate);
+    }
+
     private static Path resolvePath(Path project, String fileName) {
         if (project == null || fileName == null || fileName.isBlank()) {
             return null;
         }
+        Path normalizedRoot = project.toAbsolutePath().normalize();
         Path direct = Path.of(fileName);
-        if (direct.isAbsolute() && Files.isRegularFile(direct)) {
-            return direct;
+        if (direct.isAbsolute()) {
+            Path normalizedDirect = direct.toAbsolutePath().normalize();
+            return normalizedDirect.startsWith(normalizedRoot) && Files.isRegularFile(normalizedDirect)
+                    ? normalizedDirect : null;
         }
-        Path under = project.resolve(fileName).normalize();
-        if (Files.isRegularFile(under)) {
+        Path under = normalizedRoot.resolve(fileName).normalize();
+        if (under.startsWith(normalizedRoot) && Files.isRegularFile(under)) {
             return under;
         }
         // try stripping leading project folder name
         String normalized = fileName.replace('\\', '/');
         int slash = normalized.indexOf('/');
         if (slash > 0) {
-            Path alt = project.resolve(normalized.substring(slash + 1)).normalize();
-            if (Files.isRegularFile(alt)) {
+            Path alt = normalizedRoot.resolve(normalized.substring(slash + 1)).normalize();
+            if (alt.startsWith(normalizedRoot) && Files.isRegularFile(alt)) {
                 return alt;
             }
         }
-        return Files.isRegularFile(under) ? under : null;
+        return null;
     }
 
-    private HBox lineRow(int lineNo, String content, boolean focus, String markerSeverity) {
+    private HBox lineRow(int lineNo, String content, boolean focus, String markerSeverity, JavaSyntax.State state) {
         Label gutter = new Label(String.valueOf(lineNo));
         gutter.setMinWidth(48);
         gutter.setAlignment(Pos.CENTER_RIGHT);
@@ -302,7 +323,6 @@ final class CodeReviewPanel {
         }
 
         TextFlow flow = new TextFlow();
-        JavaSyntax.State state = new JavaSyntax.State();
         for (JavaSyntax.Token seg : JavaSyntax.tokenize(content, state)) {
             flow.getChildren().add(piece(seg.text(), seg.kind()));
         }

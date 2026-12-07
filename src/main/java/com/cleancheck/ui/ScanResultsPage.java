@@ -28,8 +28,11 @@ public final class ScanResultsPage {
     private static Label chip(String text, String color) {
         Label l = new Label(text);
         l.setMinWidth(Region.USE_PREF_SIZE);
+        String bg = color.startsWith("-")
+                ? (PRIMARY.equals(color) ? PRIMARY_SOFT : "rgba(127,127,160,0.16)")
+                : color + "26";
         l.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-padding: 6 14 6 14; -fx-background-radius: 999;"
-                + "-fx-text-fill: " + color + "; -fx-background-color: " + color + "26;");
+                + "-fx-text-fill: " + color + "; -fx-background-color: " + bg + ";");
         return l;
     }
 

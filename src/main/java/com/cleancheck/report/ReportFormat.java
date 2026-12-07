@@ -3,7 +3,7 @@ package com.cleancheck.report;
 import com.cleancheck.analysis.Warning;
 
 /** Shared formatting helpers for the HTML report (escaping, severity names and weights). */
-final class ReportFormat {
+public final class ReportFormat {
 
     private ReportFormat() {
     }
@@ -94,7 +94,7 @@ final class ReportFormat {
      * HTML ESCAPE
      * =========================================================
      */
-    static String escapeHtml(
+    public static String escapeHtml(
             String value
     ) {
 

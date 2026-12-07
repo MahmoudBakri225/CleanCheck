@@ -39,12 +39,14 @@ public class DataTypeRule implements Rule {
             }
             for (Parameter parameter : cu.findAll(Parameter.class)) {
                 checkWrongType(fileName, warnings, reported, parameter.getType(), JavaAst.line(parameter));
-                checkMoney(fileName, warnings, parameter.getType().asString(),
+                checkMoney(fileName, warnings, parameter.getType().getElementType().asString(),
                         parameter.getNameAsString(), JavaAst.line(parameter));
             }
             for (VariableDeclarator variable : cu.findAll(VariableDeclarator.class)) {
-                if (variable.getParentNode().orElse(null) instanceof com.github.javaparser.ast.expr.VariableDeclarationExpr) {
+                if (variable.getParentNode().orElse(null) instanceof com.github.javaparser.ast.expr.VariableDeclarationExpr expr) {
                     checkWrongType(fileName, warnings, reported, variable.getType(), JavaAst.line(variable));
+                    checkMoney(fileName, warnings, expr.getElementType().asString(),
+                            variable.getNameAsString(), JavaAst.line(variable));
                 }
             }
             for (MethodDeclaration method : cu.findAll(MethodDeclaration.class)) {

@@ -2,6 +2,7 @@ package com.cleancheck.application;
 
 import com.cleancheck.analysis.Warning;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -14,16 +15,28 @@ public final class IdeBridge {
     private IdeBridge() {
     }
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws IOException {
         if (args.length == 0) {
             System.err.println("Usage: IdeBridge <project-or-file>");
             System.exit(2);
         }
         Path target = Path.of(args[0]).toAbsolutePath().normalize();
-        AnalysisResult result = new ProjectAnalyzer().analyze(
-                java.nio.file.Files.isDirectory(target) ? target : target.getParent());
-        printProblems(result.warnings());
-        System.exit(result.warnings().isEmpty() ? 0 : 1);
+        if (!java.nio.file.Files.exists(target)) {
+            System.err.println("Path does not exist: " + target);
+            System.exit(2);
+        }
+        boolean singleFile = java.nio.file.Files.isRegularFile(target);
+        Path root = singleFile ? target.getParent() : target;
+        AnalysisResult result = new ProjectAnalyzer().analyze(root);
+        List<Warning> warnings = result.warnings();
+        if (singleFile) {
+            String targetRelative = SourceDiscovery.relativeName(root, target);
+            warnings = warnings.stream()
+                    .filter(w -> targetRelative.equals(w.getFileName()))
+                    .toList();
+        }
+        printProblems(warnings);
+        System.exit(warnings.isEmpty() ? 0 : 1);
     }
 
     public static void printProblems(List<Warning> warnings) {

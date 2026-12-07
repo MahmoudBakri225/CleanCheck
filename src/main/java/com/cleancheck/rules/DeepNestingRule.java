@@ -3,8 +3,10 @@ package com.cleancheck.rules;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.CallableDeclaration;
+import com.github.javaparser.ast.body.CompactConstructorDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.expr.SwitchExpr;
 import com.github.javaparser.ast.stmt.DoStmt;
 import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.stmt.ForStmt;
@@ -47,24 +49,31 @@ public class DeepNestingRule implements Rule {
             callables.addAll(cu.findAll(MethodDeclaration.class));
             callables.addAll(cu.findAll(ConstructorDeclaration.class));
             for (CallableDeclaration<?> callable : callables) {
-                Node[] deepest = new Node[1];
-                int[] depth = new int[1];
-                walk(callable, 0, deepest, depth);
-                if (depth[0] > max) {
-                    warnings.add(new Warning(
-                            fileName,
-                            JavaAst.line(deepest[0]),
-                            getName(),
-                            Severity.WARNING,
-                            "'" + callable.getNameAsString() + "' nests control structures " + depth[0]
-                                    + " levels deep (limit " + max + ").",
-                            "Use early returns or extract the inner block into its own method."
-                    ));
-                }
+                checkBody(fileName, callable, callable.getNameAsString(), warnings);
+            }
+            for (CompactConstructorDeclaration compact : cu.findAll(CompactConstructorDeclaration.class)) {
+                checkBody(fileName, compact, compact.getNameAsString(), warnings);
             }
         });
 
         return warnings;
+    }
+
+    private void checkBody(String fileName, Node callable, String name, List<Warning> warnings) {
+        Node[] deepest = new Node[1];
+        int[] depth = new int[1];
+        walk(callable, 0, deepest, depth);
+        if (depth[0] > max) {
+            warnings.add(new Warning(
+                    fileName,
+                    JavaAst.line(deepest[0]),
+                    getName(),
+                    Severity.WARNING,
+                    "'" + name + "' nests control structures " + depth[0]
+                            + " levels deep (limit " + max + ").",
+                    "Use early returns or extract the inner block into its own method."
+            ));
+        }
     }
 
     private static void walk(Node node, int depth, Node[] deepest, int[] deepestDepth) {
@@ -87,7 +96,7 @@ public class DeepNestingRule implements Rule {
             return !(parent instanceof IfStmt outer && outer.getElseStmt().orElse(null) == ifStmt);
         }
         return node instanceof ForStmt || node instanceof ForEachStmt || node instanceof WhileStmt
-                || node instanceof DoStmt || node instanceof SwitchStmt || node instanceof TryStmt
-                || node instanceof SynchronizedStmt;
+                || node instanceof DoStmt || node instanceof SwitchStmt || node instanceof SwitchExpr
+                || node instanceof TryStmt || node instanceof SynchronizedStmt;
     }
 }

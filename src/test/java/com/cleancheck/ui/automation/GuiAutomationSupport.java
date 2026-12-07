@@ -51,6 +51,17 @@ abstract class GuiAutomationSupport {
 
     @AfterEach
     void closeWindowAndRestoreDatabase() throws Exception {
+        if (application != null) {
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (System.nanoTime() < deadline) {
+                boolean busy = onFx(() -> Boolean.TRUE.equals(field(application, "analysisRunning"))
+                        || Boolean.TRUE.equals(field(application, "fixRunning")));
+                if (!busy) {
+                    break;
+                }
+                Thread.sleep(50);
+            }
+        }
         if (stage != null) {
             onFx(() -> {
                 stage.close();
@@ -124,8 +135,10 @@ abstract class GuiAutomationSupport {
 
     /** Returns the visible sidebar destinations in the order presented to a user. */
     protected java.util.List<String> sidebarPageNames() throws Exception {
-        return onFx(() -> new java.util.ArrayList<String>(
-                ((Map<String, Button>) field(application, "navButtons")).keySet()));
+        return onFx(() -> {
+            Map<String, Button> navButtons = field(application, "navButtons");
+            return new java.util.ArrayList<>(navButtons.keySet());
+        });
     }
 
     protected boolean hasLabelMatching(java.util.function.Predicate<String> predicate) throws Exception {

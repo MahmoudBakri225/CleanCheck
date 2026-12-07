@@ -21,12 +21,16 @@ import java.util.List;
  */
 final class AnalysisCoordinator {
 
-    interface Host {
+    interface StateAccess {
         Path projectPath();
         boolean analysisRunning();
         boolean fixRunning();
         void setAnalysisRunning(boolean value);
-        void setStatus(String text, String color);
+        AnalysisResult lastAnalysis();
+        void setLastAnalysis(AnalysisResult result);
+    }
+
+    interface ViewsAccess {
         Button startButton();
         IssuesWorkspace issues();
         ScanResultsPage resultsPage();
@@ -35,14 +39,19 @@ final class AnalysisCoordinator {
         SecurityReviewPage securityPage();
         RegressionPage regressionPage();
         QualityHistoryPage historyPage();
+    }
+
+    interface ShellActions {
+        void setStatus(String text, String color);
         BorderPane rootPane();
         RecentProjects recentProjects();
         void clearIssueDetails();
         void updateRollbackAvailability();
         void updateHotspots();
-        AnalysisResult lastAnalysis();
-        void setLastAnalysis(AnalysisResult result);
         FixCoordinator fix();
+    }
+
+    interface Host extends StateAccess, ViewsAccess, ShellActions {
     }
 
     private final Host host;
@@ -71,6 +80,10 @@ final class AnalysisCoordinator {
     }
 
     void startAnalysis() {
+        startAnalysis(true);
+    }
+
+    void startAnalysis(boolean verifyLastFix) {
 
         if (host.analysisRunning() || host.fixRunning()) {
             return;
@@ -132,7 +145,7 @@ final class AnalysisCoordinator {
                         captureOut
                 );
 
-            } catch (Exception ex) {
+            } catch (RuntimeException ex) {
                 // Avoid Information Leak style stack dumps in UI-captured output.
                 String detail = ex.getMessage();
                 if (detail == null || detail.isBlank()) {
@@ -193,7 +206,9 @@ final class AnalysisCoordinator {
 
                     // Selecting the first finding refreshes the detail panel, including its verification text.
                     // Publish the completed fix verification afterward so the result remains visible to the user.
-                    verifyLastFixAfterAnalysis();
+                    if (verifyLastFix) {
+                        verifyLastFixAfterAnalysis();
+                    }
 
                     if (outcome[0] == null || outcome[0].exitCode() != 0
                             || result.contains("ANALYSIS_STATUS : FAILED")) {

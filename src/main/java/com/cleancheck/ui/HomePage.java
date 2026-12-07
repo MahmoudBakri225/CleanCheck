@@ -709,7 +709,7 @@ public final class HomePage {
                 out.add(scans.get(i).score());
             }
             return out;
-        } catch (Exception ex) {
+        } catch (java.sql.SQLException ex) {
             return List.of();
         }
     }
@@ -774,7 +774,7 @@ public final class HomePage {
             }
             List<ScanSummary> scans = repository.findLatest(projectId, 1);
             return scans.isEmpty() ? null : scans.get(0);
-        } catch (Exception ex) {
+        } catch (java.sql.SQLException ex) {
             return null;
         }
     }

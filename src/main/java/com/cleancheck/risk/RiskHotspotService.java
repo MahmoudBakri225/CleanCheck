@@ -1,7 +1,6 @@
 package com.cleancheck.risk;
 
 import com.cleancheck.application.ConsoleOutput;
-import com.cleancheck.analysis.Severity;
 import com.cleancheck.analysis.Warning;
 
 import java.util.ArrayList;

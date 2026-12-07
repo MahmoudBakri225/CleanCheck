@@ -7,6 +7,7 @@ import com.cleancheck.database.DatabaseConnection;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -156,7 +157,7 @@ public class ScanHistoryRepository {
                 );
             }
 
-        } catch (Exception e) {
+        } catch (SQLException e) {
 
             ConsoleOutput.out().println(
                     "Failed to load scan history!"
@@ -329,7 +330,7 @@ public class ScanHistoryRepository {
                 );
             }
 
-        } catch (Exception e) {
+        } catch (SQLException e) {
 
             ConsoleOutput.out().println(
                     "Failed to load quality trend!"

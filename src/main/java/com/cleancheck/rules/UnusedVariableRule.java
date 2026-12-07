@@ -36,7 +36,7 @@ public class UnusedVariableRule implements Rule {
                 if (owner instanceof ForEachStmt || owner instanceof TryStmt) {
                     continue; // loop variables and try-with-resources are used by their own syntax
                 }
-                BlockStmt scope = declaration.findAncestor(BlockStmt.class).orElse(null);
+                BlockStmt scope = JavaAst.ancestor(declaration, BlockStmt.class).orElse(null);
                 if (scope == null) {
                     continue;
                 }

@@ -59,7 +59,7 @@ public final class QualityHistoryPage {
             }
             table.getColumns().add(col);
         }
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         table.setFixedCellSize(ROW_HEIGHT);
         table.setPlaceholder(emptyState("⌚", "No scans stored yet",
                 "Select a project and press Scan. Every meaningful change is saved here."));
@@ -124,7 +124,7 @@ public final class QualityHistoryPage {
                 chartHolder.getChildren().add(sectionCard("Score over time",
                         "Best score in this list: " + best + " / 100.", new TrendChart(scores, labels)));
             }
-        } catch (Exception ex) {
+        } catch (java.sql.SQLException ex) {
             System.err.println("Unable to load quality history: " + ex.getMessage());
         }
     }

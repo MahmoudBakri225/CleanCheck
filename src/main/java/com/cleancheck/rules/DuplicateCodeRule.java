@@ -1,9 +1,11 @@
 package com.cleancheck.rules;
 
 import com.github.javaparser.ast.body.CallableDeclaration;
+import com.github.javaparser.ast.body.CompactConstructorDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.Statement;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.JavaSourceMask;
 import com.cleancheck.analysis.Severity;
@@ -43,22 +45,25 @@ public class DuplicateCodeRule implements ProjectRule {
         Map<String, List<Occurrence>> groups = new LinkedHashMap<>();
 
         for (Map.Entry<String, String> entry : sourcesByFile.entrySet()) {
-            JavaAst.parse(entry.getValue()).ifPresent(cu -> {
-                List<CallableDeclaration<?>> callables = new ArrayList<>();
-                callables.addAll(cu.findAll(MethodDeclaration.class));
-                callables.addAll(cu.findAll(ConstructorDeclaration.class));
-                for (CallableDeclaration<?> callable : callables) {
-                    BlockStmt body = callable instanceof MethodDeclaration m
-                            ? m.getBody().orElse(null)
-                            : ((ConstructorDeclaration) callable).getBody();
-                    if (body == null || body.getStatements().size() < minStatements) {
-                        continue;
+            JavaAst.beginFile(entry.getValue());
+            try {
+                JavaAst.parse(entry.getValue()).ifPresent(cu -> {
+                    List<CallableDeclaration<?>> callables = new ArrayList<>();
+                    callables.addAll(cu.findAll(MethodDeclaration.class));
+                    callables.addAll(cu.findAll(ConstructorDeclaration.class));
+                    for (CallableDeclaration<?> callable : callables) {
+                        BlockStmt body = callable instanceof MethodDeclaration m
+                                ? m.getBody().orElse(null)
+                                : ((ConstructorDeclaration) callable).getBody();
+                        recordBody(groups, entry.getKey(), callable, callable.getNameAsString(), body);
                     }
-                    String key = normalizeWhitespaceOutsideLiterals(JavaSourceMask.maskComments(body.toString()));
-                    groups.computeIfAbsent(key, k -> new ArrayList<>())
-                            .add(new Occurrence(entry.getKey(), JavaAst.line(callable), callable.getNameAsString()));
-                }
-            });
+                    for (CompactConstructorDeclaration compact : cu.findAll(CompactConstructorDeclaration.class)) {
+                        recordBody(groups, entry.getKey(), compact, compact.getNameAsString(), compact.getBody());
+                    }
+                });
+            } finally {
+                JavaAst.endFile();
+            }
         }
 
         List<Warning> warnings = new ArrayList<>();
@@ -80,6 +85,20 @@ public class DuplicateCodeRule implements ProjectRule {
             }
         }
         return warnings;
+    }
+
+    private void recordBody(
+            Map<String, List<Occurrence>> groups,
+            String file,
+            com.github.javaparser.ast.Node callable,
+            String name,
+            BlockStmt body) {
+        if (body == null || body.findAll(Statement.class).size() < minStatements) {
+            return;
+        }
+        String key = normalizeWhitespaceOutsideLiterals(JavaSourceMask.maskComments(body.toString()));
+        groups.computeIfAbsent(key, k -> new ArrayList<>())
+                .add(new Occurrence(file, JavaAst.line(callable), name));
     }
 
     /** Formatting is ignored, but whitespace inside strings, chars and text blocks is semantic. */

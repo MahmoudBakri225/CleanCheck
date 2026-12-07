@@ -42,9 +42,12 @@ final class ClassModeController {
     private final VBox commonBox = new VBox(14);
     private final VBox detailBox = new VBox(12);
     private Label classFolderLabel;
+    private Button analyzeButton;
+    private Button exportButton;
     private Path classFolderPath;
     private List<ClassReport> reports = List.of();
     private ClassReport selected;
+    private volatile boolean analyzing;
 
     ClassModeController(Supplier<Stage> stageSupplier, BiConsumer<String, String> status) {
         this.stageSupplier = stageSupplier;
@@ -56,13 +59,13 @@ final class ClassModeController {
 
         Button choose = button("Choose Class Folder", PRIMARY);
         choose.setOnAction(e -> chooseClassFolder());
-        Button analyze = button("Analyze Class", SUCCESS);
-        analyze.setOnAction(e -> analyzeClassFolder());
-        Button export = button("Export HTML Report", "#7C3AED");
-        export.setOnAction(e -> exportClassReport());
+        analyzeButton = button("Analyze Class", SUCCESS);
+        analyzeButton.setOnAction(e -> analyzeClassFolder());
+        exportButton = button("Export HTML Report", "#7C3AED");
+        exportButton.setOnAction(e -> exportClassReport());
 
         render();
-        return ClassModePage.create(classFolderLabel, choose, analyze, export,
+        return ClassModePage.create(classFolderLabel, choose, analyzeButton, exportButton,
                 summaryBox, rankingBox, commonBox, detailBox);
     }
 
@@ -223,18 +226,42 @@ final class ClassModeController {
     }
 
     private void analyzeClassFolder() {
+        if (analyzing) {
+            return;
+        }
         if (classFolderPath == null) {
             status.accept("Select a class folder first.", WARNING);
             return;
         }
-        try {
-            reports = ClassInsights.ranked(ClassMode.analyze(classFolderPath));
-            selected = reports.isEmpty() ? null : reports.get(0);
-            render();
-            status.accept("Class analysis completed \u2014 " + reports.size() + " projects.", SUCCESS);
-        } catch (Exception ex) {
-            status.accept("Class analysis failed: " + ex.getMessage(), WARNING);
-        }
+        Path targetFolder = classFolderPath;
+        analyzing = true;
+        if (analyzeButton != null) analyzeButton.setDisable(true);
+        if (exportButton != null) exportButton.setDisable(true);
+        status.accept("Analyzing class folder...", MUTED);
+
+        Thread worker = new Thread(() -> {
+            try {
+                List<ClassReport> analyzed = ClassInsights.ranked(ClassMode.analyze(targetFolder));
+                javafx.application.Platform.runLater(() -> {
+                    reports = analyzed;
+                    selected = reports.isEmpty() ? null : reports.get(0);
+                    render();
+                    analyzing = false;
+                    if (analyzeButton != null) analyzeButton.setDisable(false);
+                    if (exportButton != null) exportButton.setDisable(false);
+                    status.accept("Class analysis completed \u2014 " + reports.size() + " projects.", SUCCESS);
+                });
+            } catch (java.io.IOException | RuntimeException ex) {
+                javafx.application.Platform.runLater(() -> {
+                    analyzing = false;
+                    if (analyzeButton != null) analyzeButton.setDisable(false);
+                    if (exportButton != null) exportButton.setDisable(false);
+                    status.accept("Class analysis failed: " + ex.getMessage(), WARNING);
+                });
+            }
+        }, "cleancheck-class-mode");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private void exportClassReport() {
@@ -246,7 +273,7 @@ final class ClassModeController {
             Path output = classFolderPath.resolve("reports/CleanCheck_Class_Report.html");
             ClassHtmlReportExporter.export(output, reports, ClassMode.commonRules(reports));
             status.accept("Class HTML report exported: " + output, SUCCESS);
-        } catch (Exception ex) {
+        } catch (java.io.IOException | RuntimeException ex) {
             status.accept("Class report export failed: " + ex.getMessage(), WARNING);
         }
     }

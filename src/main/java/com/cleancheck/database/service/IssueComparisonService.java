@@ -12,15 +12,23 @@ public class IssueComparisonService {
     private static final String DOUBLE_LINE = "=========================================================";
     private static final String SINGLE_LINE = "---------------------------------------------------------";
 
+    /** Compares two persisted scans without writing to console output. */
     public ComparisonResult compareScans(int previousScanId, int currentScanId) {
         return compareIssues(IssueLoader.loadIssues(previousScanId), IssueLoader.loadIssues(currentScanId));
     }
 
-    /** Compares two issue lists, prints the report and returns the counters. */
-    static ComparisonResult compareIssues(List<IssueData> previousIssues, List<IssueData> currentIssues) {
+    /** Compares two persisted scans and prints the detailed comparison report for CLI runs. */
+    public ComparisonResult compareScansAndPrint(int previousScanId, int currentScanId) {
+        List<IssueData> previousIssues = IssueLoader.loadIssues(previousScanId);
+        List<IssueData> currentIssues = IssueLoader.loadIssues(currentScanId);
         Outcome outcome = compare(previousIssues, currentIssues);
         printReport(previousIssues.size(), currentIssues.size(), outcome);
         return outcome.toResult();
+    }
+
+    /** Compares two issue lists and returns the counters without writing to console output. */
+    static ComparisonResult compareIssues(List<IssueData> previousIssues, List<IssueData> currentIssues) {
+        return compare(previousIssues, currentIssues).toResult();
     }
 
     /** Pure matching and classification: no database access and no printing. */
@@ -34,12 +42,24 @@ public class IssueComparisonService {
         return outcome;
     }
 
-    /** Step 1: pair every previous issue with its best current issue (-1 when none). */
+    /** Step 1: pair every previous issue with its best current issue (-1 when none).
+     * Exact same-line matches across all issues are claimed first so a resolved earlier issue
+     * never steals an unchanged later issue's match. */
     private static int[] matchIssues(List<IssueData> previousIssues, List<IssueData> currentIssues, boolean[] currentMatched) {
         int[] pairedCurrentIndex = new int[previousIssues.size()];
         Arrays.fill(pairedCurrentIndex, -1);
         for (int previousIndex = 0; previousIndex < previousIssues.size(); previousIndex++) {
-            int currentIndex = IssueMatcher.findBestMatchingIssue(previousIssues.get(previousIndex), currentIssues, currentMatched);
+            int exactIndex = IssueMatcher.findExactLineMatch(previousIssues.get(previousIndex), currentIssues, currentMatched);
+            if (exactIndex != -1) {
+                currentMatched[exactIndex] = true;
+                pairedCurrentIndex[previousIndex] = exactIndex;
+            }
+        }
+        for (int previousIndex = 0; previousIndex < previousIssues.size(); previousIndex++) {
+            if (pairedCurrentIndex[previousIndex] != -1) {
+                continue;
+            }
+            int currentIndex = IssueMatcher.findClosestMatch(previousIssues.get(previousIndex), currentIssues, currentMatched);
             if (currentIndex != -1) {
                 currentMatched[currentIndex] = true;
                 pairedCurrentIndex[previousIndex] = currentIndex;

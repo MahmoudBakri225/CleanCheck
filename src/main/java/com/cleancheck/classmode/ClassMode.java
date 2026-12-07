@@ -4,9 +4,13 @@ import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Warning;
 import com.cleancheck.application.AnalysisResult;
 import com.cleancheck.application.ProjectAnalyzer;
+import com.cleancheck.application.SourceDiscovery;
+import com.cleancheck.config.RuleConfig;
 import com.cleancheck.quality.QualityScore;
 import com.cleancheck.rules.CyclomaticComplexityRule;
+import com.cleancheck.rules.RuleEngine;
 import com.github.javaparser.ast.body.CallableDeclaration;
+import com.github.javaparser.ast.body.CompactConstructorDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 
@@ -82,35 +86,39 @@ public final class ClassMode {
         }
 
         Map<String, List<MethodComplexity>> result = new TreeMap<>();
+        Path root = projectRoot.toAbsolutePath().normalize();
+        SourceDiscovery discovery = new SourceDiscovery();
+        RuleEngine engine = new RuleEngine(RuleConfig.loadForProject(root));
+        List<Path> javaFiles = discovery.discover(root, engine);
 
-        try (var walk = Files.walk(projectRoot)) {
-            List<Path> javaFiles = walk
-                    .filter(p -> p.toString().endsWith(".java"))
-                    .toList();
+        for (Path file : javaFiles) {
+            String source = discovery.read(file);
+            String relative = SourceDiscovery.relativeName(root, file);
 
-            for (Path file : javaFiles) {
-                String source = Files.readString(file);
-                String relative = projectRoot.relativize(file).toString().replace('\\', '/');
+            List<MethodComplexity> methods = new ArrayList<>();
 
-                List<MethodComplexity> methods = new ArrayList<>();
+            JavaAst.parse(source).ifPresent(cu -> {
+                List<CallableDeclaration<?>> callables = new ArrayList<>();
+                callables.addAll(cu.findAll(MethodDeclaration.class));
+                callables.addAll(cu.findAll(ConstructorDeclaration.class));
 
-                JavaAst.parse(source).ifPresent(cu -> {
-                    List<CallableDeclaration<?>> callables = new ArrayList<>();
-                    callables.addAll(cu.findAll(MethodDeclaration.class));
-                    callables.addAll(cu.findAll(ConstructorDeclaration.class));
-
-                    for (CallableDeclaration<?> callable : callables) {
-                        int cc = CyclomaticComplexityRule.complexity(callable);
-                        if (cc >= threshold) {
-                            methods.add(new MethodComplexity(callable.getNameAsString(), cc));
-                        }
+                for (CallableDeclaration<?> callable : callables) {
+                    int cc = CyclomaticComplexityRule.complexity(callable);
+                    if (cc >= threshold) {
+                        methods.add(new MethodComplexity(callable.getNameAsString(), cc));
                     }
-                });
-
-                if (!methods.isEmpty()) {
-                    methods.sort(Comparator.comparingInt(MethodComplexity::complexity).reversed());
-                    result.put(relative, methods);
                 }
+                for (CompactConstructorDeclaration compact : cu.findAll(CompactConstructorDeclaration.class)) {
+                    int cc = CyclomaticComplexityRule.complexity(compact);
+                    if (cc >= threshold) {
+                        methods.add(new MethodComplexity(compact.getNameAsString(), cc));
+                    }
+                }
+            });
+
+            if (!methods.isEmpty()) {
+                methods.sort(Comparator.comparingInt(MethodComplexity::complexity).reversed());
+                result.put(relative, methods);
             }
         }
 

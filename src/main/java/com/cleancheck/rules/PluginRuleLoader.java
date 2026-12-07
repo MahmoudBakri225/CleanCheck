@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -69,12 +70,30 @@ public final class PluginRuleLoader {
         URLClassLoader loader = new URLClassLoader(
                 urls.toArray(URL[]::new),
                 PluginRuleLoader.class.getClassLoader());
-
-        ServiceLoader<Rule> serviceLoader = ServiceLoader.load(Rule.class, loader);
-        for (Rule rule : serviceLoader) {
-            discovered.add(rule);
-            LOG.info("Loaded plugin rule: " + rule.getName()
-                    + " from " + rule.getClass().getName());
+        try {
+            ServiceLoader<Rule> serviceLoader = ServiceLoader.load(Rule.class, loader);
+            var iterator = serviceLoader.iterator();
+            while (iterator.hasNext()) {
+                try {
+                    Rule rule = iterator.next();
+                    if (rule != null && rule.getName() != null) {
+                        discovered.add(rule);
+                        LOG.info("Loaded plugin rule: " + rule.getName()
+                                + " from " + rule.getClass().getName());
+                    }
+                } catch (ServiceConfigurationError | LinkageError badPlugin) {
+                    LOG.warning("Skipping invalid plugin rule: " + badPlugin.getMessage());
+                }
+            }
+        } catch (ServiceConfigurationError | LinkageError badPlugin) {
+            LOG.warning("Could not load plugin rules: " + badPlugin.getMessage());
+        }
+        if (discovered.isEmpty()) {
+            try {
+                loader.close();
+            } catch (IOException ignored) {
+                // ignore close error
+            }
         }
         return List.copyOf(discovered);
     }

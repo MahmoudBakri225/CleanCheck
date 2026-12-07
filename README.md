@@ -6,7 +6,7 @@
 
 ![Java](https://img.shields.io/badge/Java-21%2B-ea580c?style=flat-square)
 ![Rules](https://img.shields.io/badge/Rules-38-0f766e?style=flat-square)
-![Tests](https://img.shields.io/badge/Tests-154%20passing-16a34a?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-180%20passing-16a34a?style=flat-square)
 ![License](https://img.shields.io/badge/License-Academic%20%2F%20DEPI-64748b?style=flat-square)
 
 > **Version:** 1.0.0 · **Java:** 21 (LTS) · **License:** Academic / DEPI  
@@ -627,6 +627,7 @@ The security catalog contains 10 built-in checks. They are heuristic source-patt
 | Format | File Extension | Content |
 |--------|---------------|---------|
 | **HTML** | `.html` | Full interactive report: score ring, issues table, security findings, trend chart, risk hotspots, regression diff |
+| **PDF** | `.pdf` | Printable A4 PDF summary and full issue listing (via OpenPDF) |
 | **JSON** | `.json` | Machine-readable: project info, score, all issues with file/line/rule/severity |
 | **CSV** | `.csv` | Flat spreadsheet: one row per issue |
 | **SARIF 2.1** | `.sarif` | Static Analysis Results Interchange Format — importable into GitHub Code Scanning, Azure DevOps, VS Code |
@@ -677,19 +678,26 @@ java -jar dist/cleancheck-1.0.0-all-platforms.jar /path/to/java/project --analyz
 ### 4 · Web Server Mode
 
 ```bash
+# Run directly from the all-platforms JAR:
+java -jar dist/cleancheck-1.0.0-all-platforms.jar web /path/to/java/project 8080
+
+# Or via Maven:
 mvn exec:java -Dexec.mainClass=com.cleancheck.application.WebServer "-Dexec.args=/path/to/java/project 8080"
 ```
 
-Then open: `http://localhost:8080`
+Then open: `http://127.0.0.1:8080/` for the interactive CleanCheck Web UI &amp; API workspace, `/api/v1/openapi.json` for the OpenAPI 3.0.3 schema, or `/dashboard` for the HTML report.
 
-The Postman collection in the project root contains read-only checks and clearly marked requests that save a scan or change a baseline in the local database.
+The Postman collection in [`docs/testing/api-testing/API TEST POSTMAN/CleanCheck API.postman_collection.json`](docs/testing/api-testing/API%20TEST%20POSTMAN/CleanCheck%20API.postman_collection.json) covers smoke checks, Bearer auth, analysis, saved scan history, baselines, scan comparison, method/validation restrictions, and logout revocation.
 
 ### 5 · CI Quality-Gate Mode
 
 ```bash
-java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
-     com.cleancheck.application.CiRunner \
-     /path/to/java/project --min-score 70
+java -jar dist/cleancheck-1.0.0-all-platforms.jar ci /path/to/java/project --min-score 70
+# Also supported from the runnable JAR:
+java -jar dist/cleancheck-1.0.0-all-platforms.jar ide /path/to/java/project
+java -jar dist/cleancheck-1.0.0-all-platforms.jar classmode /path/to/submissions
+java -jar dist/cleancheck-1.0.0-all-platforms.jar init /path/to/java/project
+java -jar dist/cleancheck-1.0.0-all-platforms.jar --help
 # Exit code 0 = gate passed | Exit code 1 = gate failed | Exit code 2 = error
 ```
 
@@ -716,23 +724,24 @@ mvn exec:java -Dexec.mainClass=com.cleancheck.application.CleanCheck \
 
 The JUnit test code is organized in packages under `src/test/java/com/cleancheck/`: `quality`, `rules`, `security`, `fix`, `config`, `report`, `database`, `application`, and `ui/automation`.
 
-The latest full Maven run executed **154 test methods**. All 154 passed, with 0 failures, 0 errors, and 0 skipped.
+The latest full Maven run executed **180 test methods**. All 180 passed, with 0 failures, 0 errors, and 0 skipped. Running tests also generates a JaCoCo coverage report at `target/site/jacoco/index.html` (70.0% line / 71.7% instruction coverage).
 
 Breakdown includes:
-- Unit tests (rules, quality, security, fix, config, report)
-- Database integration tests
-- Application / service tests
-- API tests
-- GUI Automation tests (TestFX)
+- Unit tests (`89`: rules, quality, security, fix, config, launcher, report)
+- Manual-case automation (`12`: `ManualCaseAutomationTest`)
+- Database integration tests (`8`: SQLite persistence & issue comparison)
+- Web API tests (`19`: `WebServerApiTest`)
+- Desktop GUI Automation tests (`42`: TestFX on JavaFX)
+- Browser E2E Automation tests (`10`: Selenium 4 on Web Console & `/dashboard`)
 
 In addition to the automated suite:
 
 | Type | Result |
 |------|--------|
-| **Unit + Automation** | 154 / 154 Passing |
-| **Manual Test Cases** | 68 / 68 Pass |
-| **Database Verification** | 1 Project · 1 Scan · 142 Issues · 1 Baseline · 0 Duplicates · All integrity checks Pass |
-| **Postman / API** | Smoke, History, Validation and Method Restriction folders — all executed successfully |
+| **Unit + Automation** | 180 / 180 Passing (128 Unit/API/DB/Manual-Auto + 42 TestFX + 10 Selenium) |
+| **Manual Test Cases** | 68 / 68 Pass (`CleanCheck_Manual_Test_Cases.xlsx`) |
+| **Database Verification** | 55 SQL checks on `Scan` (`CleanCheck_DataBase _ Test.docx`) + 8 Excel DB checks Pass |
+| **Postman / API** | 38 Requests (6 folders, 82 `pm.test` assertions) + `WebServerApiTest` Pass |
 
 Database and UI tests use temporary project data; they do not write to the normal user database.
 
@@ -768,11 +777,15 @@ severity.System_Out=WARNING
 
 # Exclude project-relative path globs
 exclude=**/generated/**, **/*Test.java
+
+# CI quality-gate defaults (used by CiRunner when CLI flags are omitted)
+quality.gate.minScore=70
+quality.gate.failOnCritical=true
 ```
 
 ### Suppress findings
 
-Use the supported source comments to suppress a line or file. The rule names are case-insensitive; a line comment can optionally list specific rule names.
+Use the supported source comments or `@SuppressWarnings("cleancheck:...")` annotations to suppress a line, declaration, or file. The rule names are case-insensitive; a line comment can optionally list specific rule names.
 
 ```java
 // cleancheck:ignore
@@ -781,10 +794,13 @@ int timeout = 3000; // suppress all findings on this line
 // cleancheck:ignore Magic Number
 int retries = 5;   // suppress only this rule on this line
 
+@SuppressWarnings("cleancheck:System Out")
+void logHelper() { System.out.println("ok"); }
+
 // cleancheck:ignore-file
 ```
 
-Severity overrides use names such as `severity.Magic_Number=INFO`. Java `@SuppressWarnings` annotations are not interpreted as CleanCheck suppressions.
+Severity overrides use names such as `severity.Magic_Number=INFO`. Standard Java `@SuppressWarnings` keys without the `cleancheck:` prefix are not interpreted as CleanCheck suppressions.
 
 ---
 
@@ -800,10 +816,10 @@ Severity overrides use names such as `severity.Magic_Number=INFO`. Java `@Suppre
 | 6 | **Dashboard Cache** | The `/dashboard` endpoint caches scan results for 5 minutes to avoid re-scanning on every refresh |
 | 7 | **Source Suppression Directives** | Suppress findings by line or file with `// cleancheck:ignore` comments |
 | 8 | **CI Notifications** | `--notify-slack <url>` sends a JSON POST on gate failure; `--notify-email <addr>` logs the address for wrapper scripts |
-| 9 | **PDF-ready Report** | `--pdf <file.html>` exports a print-to-PDF browser page with cover, score ring, and issue table |
+| 9 | **PDF Report** | `--pdf <file.pdf>` exports an A4 PDF report with summary, top rules, and issue table |
 | 10 | **Plugin System** | Drop rule JARs into `~/.cleancheck/plugins/` — they are loaded via `ServiceLoader<Rule>` |
 | 11 | **Baseline JSON Export** | `BaselineExportService` exports the current baseline scan to a versioned JSON file |
-| 12 | **Automated Tests** | 154 JUnit 5 test methods across the packages under `src/test/java/com/cleancheck/`. |
+| 12 | **Automated Tests** | 180 JUnit 5 test methods (including 42 TestFX GUI + 10 Selenium 4 Web E2E) across `src/test/java/com/cleancheck/`. |
 | 13–16 | **Code quality** | Weighted rule notes, sample config file, full rule education texts, record-based `IssueData` |
 
 ### CI Usage — New Flags
@@ -815,7 +831,7 @@ java -cp "dist/cleancheck-1.0.0-all-platforms.jar" \
      /path/to/project \
      --min-score 70 \
      --notify-slack https://hooks.slack.com/services/XXXX \
-     --pdf /tmp/cleancheck-report.html
+     --pdf /tmp/cleancheck-report.pdf
 # Exit 0 = gate passed | 1 = gate failed | 2 = error
 ```
 

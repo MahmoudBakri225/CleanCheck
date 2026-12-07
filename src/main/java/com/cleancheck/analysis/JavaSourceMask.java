@@ -93,7 +93,7 @@ public final class JavaSourceMask {
                 if (backslashes % 2 == 0) {
                     return i + 3;
                 }
-                i += 3;
+                i++;
             } else {
                 i++;
             }

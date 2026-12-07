@@ -517,15 +517,6 @@ public class HtmlReportGenerator {
          */
         ReportFileWriter.writeUtf8(reportFile, html.toString());
 
-        System.out.println();
-        System.out.println(
-                "HTML Report Generated:"
-        );
-
-        System.out.println(
-                reportFile.toAbsolutePath()
-        );
-
         return reportFile.toAbsolutePath().toString();
     }
 

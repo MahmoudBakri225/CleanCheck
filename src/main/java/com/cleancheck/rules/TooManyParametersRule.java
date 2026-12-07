@@ -1,5 +1,7 @@
 package com.cleancheck.rules;
 
+import com.github.javaparser.ast.body.CallableDeclaration;
+import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
@@ -30,15 +32,18 @@ public class TooManyParametersRule implements Rule {
         List<Warning> warnings = new ArrayList<>();
 
         JavaAst.parse(source).ifPresent(cu -> {
-            for (MethodDeclaration method : cu.findAll(MethodDeclaration.class)) {
-                int count = method.getParameters().size();
+            List<CallableDeclaration<?>> callables = new ArrayList<>();
+            callables.addAll(cu.findAll(MethodDeclaration.class));
+            callables.addAll(cu.findAll(ConstructorDeclaration.class));
+            for (CallableDeclaration<?> callable : callables) {
+                int count = callable.getParameters().size();
                 if (count > max) {
                     warnings.add(new Warning(
                             fileName,
-                            JavaAst.line(method),
+                            JavaAst.line(callable),
                             getName(),
                             Severity.WARNING,
-                            "Method '" + method.getNameAsString() + "' has " + count + " parameters.",
+                            "Method '" + callable.getNameAsString() + "' has " + count + " parameters.",
                             "Group related values into a small class or record."
                     ));
                 }

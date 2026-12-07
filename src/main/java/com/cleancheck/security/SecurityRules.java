@@ -13,10 +13,12 @@ import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
+import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
 import com.github.javaparser.ast.stmt.CatchClause;
 import com.github.javaparser.ast.stmt.ReturnStmt;
 import com.github.javaparser.ast.stmt.Statement;
 import com.cleancheck.analysis.JavaAst;
+import com.cleancheck.analysis.JavaSourceMask;
 import com.cleancheck.analysis.Severity;
 import com.cleancheck.analysis.Warning;
 import com.cleancheck.rules.Rule;
@@ -118,15 +120,43 @@ public final class SecurityRules {
                 return false;
             }
             final String receiverName = variable;
-            boolean declaredSqlVariable = unit.findAll(VariableDeclarator.class).stream()
+            Node callable = SecurityAst.callableOf(call);
+            boolean declaredSqlVariable = callable.findAll(VariableDeclarator.class).stream()
                     .filter(declaration -> declaration.getNameAsString().equals(receiverName))
-                    .anyMatch(declaration -> isSqlReceiverType(declaration.getType().asString()));
+                    .anyMatch(SqlInjectionRule::isSqlDeclaration);
             if (declaredSqlVariable) {
                 return true;
             }
-            return unit.findAll(Parameter.class).stream()
+            if (callable instanceof MethodDeclaration method && method.getParameters().stream()
                     .filter(parameter -> parameter.getNameAsString().equals(receiverName))
-                    .anyMatch(parameter -> isSqlReceiverType(parameter.getType().asString()));
+                    .anyMatch(parameter -> isSqlReceiverType(parameter.getType().asString()))) {
+                return true;
+            }
+            return SecurityAst.classOf(call)
+                    .map(type -> type.findAll(com.github.javaparser.ast.body.FieldDeclaration.class).stream()
+                            .flatMap(f -> f.getVariables().stream())
+                            .filter(v -> v.getNameAsString().equals(receiverName))
+                            .anyMatch(SqlInjectionRule::isSqlDeclaration))
+                    .orElse(false);
+        }
+
+        private static boolean isSqlDeclaration(VariableDeclarator declaration) {
+            String type = declaration.getType().asString();
+            if (isSqlReceiverType(type)) {
+                return true;
+            }
+            if (!type.equals("var") || declaration.getInitializer().isEmpty()) {
+                return false;
+            }
+            Expression init = declaration.getInitializer().get();
+            if (init.isMethodCallExpr()) {
+                String m = init.asMethodCallExpr().getNameAsString();
+                return m.equals("createStatement") || m.equals("prepareStatement") || m.equals("prepareCall");
+            }
+            if (init.isObjectCreationExpr()) {
+                return isSqlReceiverType(init.asObjectCreationExpr().getType().getNameAsString());
+            }
+            return false;
         }
 
         private static boolean isSqlReceiverType(String type) {
@@ -165,12 +195,19 @@ public final class SecurityRules {
         }
 
         private static boolean realValue(Expression value) {
-            if (!value.isStringLiteralExpr()) {
+            String text;
+            if (value.isStringLiteralExpr()) {
+                text = value.asStringLiteralExpr().asString();
+            } else if (value.isTextBlockLiteralExpr()) {
+                text = value.asTextBlockLiteralExpr().asString();
+            } else {
                 return false;
             }
-            String text = value.asStringLiteralExpr().asString();
-            return !text.isBlank() && !text.contains(" ")
-                    && !text.startsWith("${") && !text.startsWith("<") && !text.startsWith("{") && !text.startsWith("%");
+            if (text.isBlank() || text.startsWith("${") || text.startsWith("<")
+                    || text.startsWith("{") || text.startsWith("%")) {
+                return false;
+            }
+            return !text.contains(" ") || text.startsWith("Bearer ");
         }
 
         @Override
@@ -207,6 +244,14 @@ public final class SecurityRules {
                 }
             }
             for (StringLiteralExpr literal : cu.findAll(StringLiteralExpr.class)) {
+                String text = literal.asString();
+                if ((AWS_KEY.matcher(text).find() || PRIVATE_KEY.matcher(text).find())
+                        && reported.add(JavaAst.line(literal))) {
+                    add(out, fileName, literal, Severity.CRITICAL,
+                            "The text looks like a cloud access key or a private key (value hidden).");
+                }
+            }
+            for (TextBlockLiteralExpr literal : cu.findAll(TextBlockLiteralExpr.class)) {
                 String text = literal.asString();
                 if ((AWS_KEY.matcher(text).find() || PRIVATE_KEY.matcher(text).find())
                         && reported.add(JavaAst.line(literal))) {
@@ -251,7 +296,8 @@ public final class SecurityRules {
                     add(out, fileName, call, Severity.WARNING,
                             value + " is a weak or obsolete cipher.",
                             "Use AES with an authenticated mode, for example AES/GCM/NoPadding.");
-                } else if (SecurityCallHelpers.scopeIs(call, "Cipher") && upper.contains("/ECB")) {
+                } else if (SecurityCallHelpers.scopeIs(call, "Cipher") && upper.contains("/ECB")
+                        && !algorithm.equals("RSA")) {
                     add(out, fileName, call, Severity.WARNING,
                             "ECB mode (" + value + ") encrypts equal blocks to equal output and leaks patterns.",
                             "Use an authenticated mode such as AES/GCM/NoPadding with a fresh random IV.");
@@ -287,8 +333,6 @@ public final class SecurityRules {
                     context.append(' ').append(declarator.getNameAsString());
                 } else if (current instanceof MethodDeclaration method) {
                     context.append(' ').append(method.getNameAsString());
-                } else if (current instanceof com.github.javaparser.ast.body.TypeDeclaration<?> type) {
-                    context.append(' ').append(type.getNameAsString());
                 } else if (current instanceof AssignExpr assign && assign.getTarget().isNameExpr()) {
                     context.append(' ').append(assign.getTarget().asNameExpr().getNameAsString());
                 }
@@ -368,6 +412,10 @@ public final class SecurityRules {
                         arguments.add(first);
                     }
                     check(out, fileName, call, arguments, "Runtime.exec()");
+                } else if (call.getNameAsString().equals("command")
+                        && SecurityCallHelpers.scopeIs(call, "ProcessBuilder")
+                        && !call.getArguments().isEmpty()) {
+                    check(out, fileName, call, new ArrayList<>(call.getArguments()), "ProcessBuilder.command()");
                 }
             }
             for (ObjectCreationExpr creation : cu.findAll(ObjectCreationExpr.class)) {
@@ -401,10 +449,10 @@ public final class SecurityRules {
 
         private void check(List<Warning> out, String fileName, Node at, List<Expression> arguments) {
             Node scope = SecurityAst.callableOf(at);
-            String text = scope.toString();
-            boolean resolvesPath = text.contains(".normalize(") || text.contains("toRealPath(")
-                    || text.contains("getCanonical");
-            boolean checksContainment = text.contains(".startsWith(");
+            String code = JavaSourceMask.maskNonCode(scope.toString());
+            boolean resolvesPath = code.contains(".normalize(") || code.contains("toRealPath(")
+                    || code.contains("getCanonical");
+            boolean checksContainment = code.contains(".startsWith(");
             if (resolvesPath && checksContainment) {
                 return;
             }
@@ -418,19 +466,27 @@ public final class SecurityRules {
                     return;
                 }
                 if (scope instanceof MethodDeclaration method) {
-                    for (NameExpr name : argument.findAll(NameExpr.class)) {
-                        for (Parameter parameter : method.getParameters()) {
-                            if (parameter.getNameAsString().equals(name.getNameAsString())
-                                    && USER_PARAMETER.matcher(parameter.getNameAsString()).find()) {
-                                add(out, fileName, at, Severity.WARNING, "A file path is built from the parameter '"
-                                        + parameter.getNameAsString()
-                                        + "' and the method never checks that it stays inside a base folder.");
-                                return;
-                            }
-                        }
+                    String paramName = findMatchedUserParameter(method, argument);
+                    if (paramName != null) {
+                        add(out, fileName, at, Severity.WARNING, "A file path is built from the parameter '"
+                                + paramName
+                                + "' and the method never checks that it stays inside a base folder.");
+                        return;
                     }
                 }
             }
+        }
+
+        private static String findMatchedUserParameter(MethodDeclaration method, Expression argument) {
+            for (NameExpr name : argument.findAll(NameExpr.class)) {
+                for (Parameter parameter : method.getParameters()) {
+                    if (parameter.getNameAsString().equals(name.getNameAsString())
+                            && USER_PARAMETER.matcher(parameter.getNameAsString()).find()) {
+                        return parameter.getNameAsString();
+                    }
+                }
+            }
+            return null;
         }
 
         private static boolean isUntrustedPathSource(String source) {
@@ -488,14 +544,18 @@ public final class SecurityRules {
 
         @Override
         void scan(CompilationUnit cu, String fileName, List<Warning> out) {
-            String text = cu.toString();
-            boolean filtered = text.contains("ObjectInputFilter");
+            boolean globalFilter = JavaSourceMask.maskNonCode(cu.toString()).contains("setSerialFilter");
             for (ObjectCreationExpr creation : cu.findAll(ObjectCreationExpr.class)) {
                 String type = creation.getType().getNameAsString();
-                if (type.equals("ObjectInputStream") && !filtered) {
+                if (type.equals("ObjectInputStream")) {
+                    Node callable = SecurityAst.callableOf(creation);
+                    String callableCode = JavaSourceMask.maskNonCode(callable.toString());
+                    boolean localFilter = globalFilter
+                            || callableCode.contains("ObjectInputFilter")
+                            || callableCode.contains("setObjectInputFilter");
                     boolean restrictsClasses = creation.getAnonymousClassBody().isPresent()
                             && creation.getAnonymousClassBody().get().toString().contains("resolveClass");
-                    if (!restrictsClasses) {
+                    if (!localFilter && !restrictsClasses) {
                         add(out, fileName, creation, Severity.CRITICAL,
                                 "ObjectInputStream reads Java objects without a class filter. Untrusted bytes can run code.");
                     }
@@ -547,7 +607,11 @@ public final class SecurityRules {
         @Override
         void scan(CompilationUnit cu, String fileName, List<Warning> out) {
             for (MethodDeclaration method : cu.findAll(MethodDeclaration.class)) {
-                if (TRUST_METHODS.contains(method.getNameAsString()) && method.getBody().isPresent()
+                String mname = method.getNameAsString();
+                boolean trustSignature = (("checkServerTrusted".equals(mname) || "checkClientTrusted".equals(mname))
+                        && (method.getParameters().size() == 2 || method.getParameters().size() == 3))
+                        || ("checkTrusted".equals(mname) && !method.getParameters().isEmpty());
+                if (trustSignature && method.getBody().isPresent()
                         && method.getBody().get().getStatements().isEmpty()) {
                     add(out, fileName, method, Severity.CRITICAL, method.getNameAsString()
                             + "() is empty, so this TrustManager accepts every certificate.");
@@ -605,19 +669,27 @@ public final class SecurityRules {
         @Override
         void scan(CompilationUnit cu, String fileName, List<Warning> out) {
             for (MethodCallExpr call : cu.findAll(MethodCallExpr.class)) {
-                if (call.getNameAsString().equals("printStackTrace") && call.getArguments().isEmpty()) {
-                    add(out, fileName, call, Severity.WARNING,
-                            "printStackTrace() writes the full stack trace to the console instead of a log.");
-                    continue;
+                if (call.getNameAsString().equals("printStackTrace")) {
+                    if (call.getArguments().isEmpty()) {
+                        add(out, fileName, call, Severity.WARNING,
+                                "printStackTrace() writes the full stack trace to the console instead of a log.");
+                        continue;
+                    }
+                    if (call.getArguments().size() == 1) {
+                        String arg = call.getArgument(0).toString().toLowerCase(Locale.ROOT);
+                        if (isResponseReceiver(arg) || arg.equals("system.out") || arg.equals("system.err")) {
+                            add(out, fileName, call, Severity.WARNING,
+                                    "printStackTrace() exposes the full stack trace to output/response.");
+                        }
+                        continue;
+                    }
                 }
                 String scope = SecurityCallHelpers.scopeText(call).toLowerCase(Locale.ROOT);
-                boolean toUser = RESPONSE_CALLS.contains(call.getNameAsString())
-                        && (scope.contains("getwriter") || scope.contains("response")
-                                || scope.contains("resp") || scope.contains("getoutputstream"));
+                boolean toUser = RESPONSE_CALLS.contains(call.getNameAsString()) && isResponseReceiver(scope);
                 if (!toUser) {
                     continue;
                 }
-                Optional<CatchClause> clause = call.findAncestor(CatchClause.class);
+                Optional<CatchClause> clause = JavaAst.ancestor(call, CatchClause.class);
                 if (clause.isEmpty()) {
                     continue;
                 }
@@ -635,6 +707,12 @@ public final class SecurityRules {
                             "The exception '" + exception + "' is written to the response the user sees.");
                 }
             }
+        }
+
+        private static boolean isResponseReceiver(String scope) {
+            return scope.equals("resp") || scope.equals("response")
+                    || scope.endsWith(".resp") || scope.endsWith(".response")
+                    || scope.contains("getwriter(") || scope.contains("getoutputstream(");
         }
     }
 
@@ -665,10 +743,17 @@ public final class SecurityRules {
             // One finding per method (or initializer), not one per call in the chain
             // DocumentBuilderFactory.newInstance().newDocumentBuilder() must not produce two rows.
             Set<String> reported = new HashSet<>();
+            Set<Node> hardenedCallables = new HashSet<>();
+            for (MethodCallExpr call : cu.findAll(MethodCallExpr.class)) {
+                Node callable = SecurityAst.callableOf(call);
+                if (!hardenedCallables.contains(callable)
+                        && HARDENING.stream().anyMatch(h -> JavaSourceMask.maskComments(callable.toString()).contains(h))) {
+                    hardenedCallables.add(callable);
+                }
+            }
 
             for (MethodDeclaration method : cu.findAll(MethodDeclaration.class)) {
-                String body = method.toString();
-                if (HARDENING.stream().anyMatch(body::contains)) {
+                if (hardenedCallables.contains(method)) {
                     continue;
                 }
                 MethodCallExpr hit = null;
@@ -693,7 +778,11 @@ public final class SecurityRules {
             }
 
             for (MethodCallExpr call : cu.findAll(MethodCallExpr.class)) {
-                if (call.findAncestor(MethodDeclaration.class).isPresent()) {
+                if (JavaAst.ancestor(call, MethodDeclaration.class).isPresent()) {
+                    continue;
+                }
+                Node callable = SecurityAst.callableOf(call);
+                if (hardenedCallables.contains(callable)) {
                     continue;
                 }
                 String name = call.getNameAsString();
@@ -702,7 +791,7 @@ public final class SecurityRules {
                 if (!match) {
                     continue;
                 }
-                String key = fileName + ":" + JavaAst.line(call) + ":" + getName();
+                String key = fileName + ":" + JavaAst.line(callable) + ":" + getName();
                 if (reported.add(key)) {
                     add(out, fileName, call, Severity.CRITICAL,
                             "XML parser factory used with default settings (XXE / CWE-611).");
@@ -727,7 +816,11 @@ public final class SecurityRules {
                     MethodCallExpr inner = scope.asMethodCallExpr();
                     return "newInstance".equals(inner.getNameAsString()) && isFactory(inner);
                 }
-                return FACTORIES.stream().anyMatch(f -> scope.toString().contains(f));
+                if (scope.isNameExpr()) {
+                    String name = scope.asNameExpr().getNameAsString();
+                    return FACTORIES.stream().anyMatch(f -> f.equals(name) || SecurityCallHelpers.scopeIs(call, f));
+                }
+                return false;
             }).orElse(false);
         }
     }

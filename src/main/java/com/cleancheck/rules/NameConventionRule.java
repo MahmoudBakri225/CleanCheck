@@ -1,9 +1,9 @@
 package com.cleancheck.rules;
 
-import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.body.Parameter;
+import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
@@ -11,6 +11,7 @@ import com.cleancheck.analysis.Warning;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class NameConventionRule implements Rule {
 
@@ -24,7 +25,7 @@ public class NameConventionRule implements Rule {
         List<Warning> warnings = new ArrayList<>();
 
         JavaAst.parse(source).ifPresent(cu -> {
-            for (ClassOrInterfaceDeclaration type : cu.findAll(ClassOrInterfaceDeclaration.class)) {
+            for (TypeDeclaration<?> type : cu.findAll(TypeDeclaration.class)) {
                 String name = type.getNameAsString();
                 if (!name.isEmpty() && !Character.isUpperCase(name.charAt(0))) {
                     warnings.add(warn(fileName, JavaAst.line(type),
@@ -84,7 +85,7 @@ public class NameConventionRule implements Rule {
     }
 
     private boolean isConstantName(String name) {
-        return name.equals(name.toUpperCase()) && name.length() > 1;
+        return !name.isEmpty() && name.equals(name.toUpperCase(Locale.ROOT));
     }
 
     private Warning warn(String file, int line, String message, String suggestion) {

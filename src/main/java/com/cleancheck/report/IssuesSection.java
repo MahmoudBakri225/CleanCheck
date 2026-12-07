@@ -1,7 +1,6 @@
 package com.cleancheck.report;
 
 import com.cleancheck.analysis.Warning;
-import com.cleancheck.analysis.Severity;
 import com.cleancheck.security.SecurityCatalog;
 import java.util.List;
 

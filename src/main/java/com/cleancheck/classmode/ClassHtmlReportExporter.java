@@ -1,6 +1,7 @@
 package com.cleancheck.classmode;
 
 import com.cleancheck.analysis.Warning;
+import com.cleancheck.report.ReportFormat;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -71,7 +72,7 @@ public final class ClassHtmlReportExporter {
         int rank = 1;
         for (ClassReport r : reports) {
             html.append("<tr><td>").append(rank++).append("</td><td>")
-                    .append(escape(r.student())).append("</td><td class='")
+                    .append(ReportFormat.escapeHtml(r.student())).append("</td><td class='")
                     .append(r.score() >= 75 ? "good" : "bad").append("'>")
                     .append(r.score()).append(" / 100</td><td>")
                     .append(r.totalIssues()).append("</td><td>")
@@ -85,13 +86,13 @@ public final class ClassHtmlReportExporter {
                 .append("<table><tr><th>Rule</th><th>Occurrences</th></tr>");
         commonRules.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                .forEach(e -> html.append("<tr><td>").append(escape(e.getKey()))
+                .forEach(e -> html.append("<tr><td>").append(ReportFormat.escapeHtml(e.getKey()))
                         .append("</td><td>").append(e.getValue()).append("</td></tr>"));
         html.append("</table></div>");
 
         for (ClassReport r : reports) {
             html.append("<div class='card'><h2 style='margin-top:0'>")
-                    .append(escape(r.student()))
+                    .append(ReportFormat.escapeHtml(r.student()))
                     .append(" <span class='pill'>").append(r.score()).append(" / 100</span></h2>");
             if (r.issues().isEmpty()) {
                 html.append("<p class='sub'>No issues found.</p></div>");
@@ -100,12 +101,12 @@ public final class ClassHtmlReportExporter {
             html.append("<table><tr><th>File</th><th>Line</th><th>Severity</th>")
                     .append("<th>Rule</th><th>Message</th><th>Suggestion</th></tr>");
             for (Warning w : r.issues()) {
-                html.append("<tr><td>").append(escape(w.getFileName())).append("</td><td>")
+                html.append("<tr><td>").append(ReportFormat.escapeHtml(w.getFileName())).append("</td><td>")
                         .append(w.getLineNumber()).append("</td><td class='sev-")
                         .append(w.getSeverity()).append("'>").append(w.getSeverity())
-                        .append("</td><td>").append(escape(w.getRuleName())).append("</td><td>")
-                        .append(escape(w.getMessage())).append("</td><td>")
-                        .append(escape(w.getSuggestion())).append("</td></tr>");
+                        .append("</td><td>").append(ReportFormat.escapeHtml(w.getRuleName())).append("</td><td>")
+                        .append(ReportFormat.escapeHtml(w.getMessage())).append("</td><td>")
+                        .append(ReportFormat.escapeHtml(w.getSuggestion())).append("</td></tr>");
             }
             html.append("</table></div>");
         }
@@ -128,8 +129,8 @@ public final class ClassHtmlReportExporter {
                         } else {
                             risk = "Low";       color = "#16a34a";
                         }
-                        html.append("<tr><td>").append(escape(file))
-                                .append("</td><td>").append(escape(m.methodName()))
+                        html.append("<tr><td>").append(ReportFormat.escapeHtml(file))
+                                .append("</td><td>").append(ReportFormat.escapeHtml(m.methodName()))
                                 .append("</td><td><strong>").append(m.complexity())
                                 .append("</strong></td><td style='color:").append(color)
                                 .append(";font-weight:700'>").append(risk)
@@ -139,15 +140,11 @@ public final class ClassHtmlReportExporter {
         }
 
         html.append("</div></body></html>");
-        Files.createDirectories(output.toAbsolutePath().getParent());
+        Path parent = output.toAbsolutePath().getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
         Files.writeString(output, html.toString());
         return output;
-    }
-
-    private static String escape(String value) {
-        if (value == null) {
-            return "";
-        }
-        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 }

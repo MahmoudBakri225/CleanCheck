@@ -1,11 +1,12 @@
 package com.cleancheck.security;
 
 import com.github.javaparser.ast.Node;
-import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.CompactConstructorDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.InitializerDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.ArrayAccessExpr;
 import com.github.javaparser.ast.expr.AssignExpr;
@@ -48,6 +49,7 @@ final class SecurityAst {
         while (current != null) {
             if (current instanceof MethodDeclaration
                     || current instanceof ConstructorDeclaration
+                    || current instanceof CompactConstructorDeclaration
                     || current instanceof InitializerDeclaration) {
                 return current;
             }
@@ -56,12 +58,12 @@ final class SecurityAst {
         return node;
     }
 
-    /** Enclosing class/interface for same-class field taint. */
-    static Optional<ClassOrInterfaceDeclaration> classOf(Node node) {
+    /** Enclosing type declaration for same-class field taint. */
+    static Optional<TypeDeclaration<?>> classOf(Node node) {
         Node current = node;
         while (current != null) {
-            if (current instanceof ClassOrInterfaceDeclaration c) {
-                return Optional.of(c);
+            if (current instanceof TypeDeclaration<?> t) {
+                return Optional.of(t);
             }
             current = current.getParentNode().orElse(null);
         }
@@ -70,6 +72,7 @@ final class SecurityAst {
 
     static boolean isDynamic(Expression expression) {
         return !expression.isStringLiteralExpr()
+                && !expression.isTextBlockLiteralExpr()
                 && !expression.isIntegerLiteralExpr()
                 && !expression.isBooleanLiteralExpr()
                 && !expression.isNullLiteralExpr()
@@ -99,7 +102,7 @@ final class SecurityAst {
         if (depth > 64) {
             return false;
         }
-        if (e.isStringLiteralExpr() || e.isNullLiteralExpr()) {
+        if (e.isStringLiteralExpr() || e.isTextBlockLiteralExpr() || e.isNullLiteralExpr()) {
             return false;
         }
         if (e.isBinaryExpr()) {
@@ -122,7 +125,13 @@ final class SecurityAst {
                 return call.getArguments().stream().anyMatch(SecurityAst::isDynamic)
                         || call.getScope().map(scope -> dynamicBuilder(scope, context, depth + 1)).orElse(false);
             }
-            return false;
+            return depth > 0 || SOURCES.contains(name);
+        }
+        if (e.isArrayAccessExpr()) {
+            return true;
+        }
+        if (e.isFieldAccessExpr()) {
+            return !isConstantField(context, e.asFieldAccessExpr().getNameAsString());
         }
         if (e.isNameExpr()) {
             // A variable/parameter inside string building is always dynamic
@@ -132,42 +141,51 @@ final class SecurityAst {
                 // ...except a constant (static final field such as SCHEMA_VERSION): it is fixed at compile time.
                 return !isConstantField(context, e.asNameExpr().getNameAsString());
             }
-            String variable = e.asNameExpr().getNameAsString();
-            Node scope = callableOf(context);
-            // Parameters of non-private methods are untrusted input for injection rules. A private helper only
-            // receives what its own class passes in, so a pass-through like prepareStatement(sql) is not a finding.
-            if (scope instanceof MethodDeclaration method && !method.isPrivate()) {
-                for (com.github.javaparser.ast.body.Parameter parameter : method.getParameters()) {
-                    if (parameter.getNameAsString().equals(variable)) {
-                        return true;
-                    }
+            return isBuiltVariable(e.asNameExpr().getNameAsString(), context, depth);
+        }
+        return false;
+    }
+
+    private static boolean isBuiltVariable(String variable, Node context, int depth) {
+        Node scope = callableOf(context);
+        // Parameters of non-private methods are untrusted input for injection rules. A private helper only
+        // receives what its own class passes in, so a pass-through like prepareStatement(sql) is not a finding.
+        if (scope instanceof MethodDeclaration method && !method.isPrivate()) {
+            for (com.github.javaparser.ast.body.Parameter parameter : method.getParameters()) {
+                if (parameter.getNameAsString().equals(variable)) {
+                    return true;
                 }
             }
-            for (VariableDeclarator declarator : scope.findAll(VariableDeclarator.class)) {
+        }
+        for (VariableDeclarator declarator : scope.findAll(VariableDeclarator.class)) {
+            if (declarator.getNameAsString().equals(variable)
+                    && declarator.getInitializer().isPresent()
+                    && built(declarator.getInitializer().get(), context, depth + 1)) {
+                return true;
+            }
+        }
+        for (AssignExpr assign : scope.findAll(AssignExpr.class)) {
+            if (assign.getTarget().isNameExpr()
+                    && assign.getTarget().asNameExpr().getNameAsString().equals(variable)
+                    && assign.getOperator() == AssignExpr.Operator.ASSIGN
+                    && built(assign.getValue(), context, depth + 1)) {
+                return true;
+            }
+        }
+        return fieldHasBuiltInitializer(variable, context, depth);
+    }
+
+    private static boolean fieldHasBuiltInitializer(String variable, Node context, int depth) {
+        Optional<TypeDeclaration<?>> type = classOf(context);
+        if (type.isEmpty()) {
+            return false;
+        }
+        for (FieldDeclaration field : type.get().findAll(FieldDeclaration.class)) {
+            for (VariableDeclarator declarator : field.getVariables()) {
                 if (declarator.getNameAsString().equals(variable)
                         && declarator.getInitializer().isPresent()
                         && built(declarator.getInitializer().get(), context, depth + 1)) {
                     return true;
-                }
-            }
-            for (AssignExpr assign : scope.findAll(AssignExpr.class)) {
-                if (assign.getTarget().isNameExpr()
-                        && assign.getTarget().asNameExpr().getNameAsString().equals(variable)
-                        && assign.getOperator() == AssignExpr.Operator.ASSIGN
-                        && built(assign.getValue(), context, depth + 1)) {
-                    return true;
-                }
-            }
-            Optional<ClassOrInterfaceDeclaration> type = classOf(context);
-            if (type.isPresent()) {
-                for (FieldDeclaration field : type.get().findAll(FieldDeclaration.class)) {
-                    for (VariableDeclarator declarator : field.getVariables()) {
-                        if (declarator.getNameAsString().equals(variable)
-                                && declarator.getInitializer().isPresent()
-                                && built(declarator.getInitializer().get(), context, depth + 1)) {
-                            return true;
-                        }
-                    }
                 }
             }
         }
@@ -225,82 +243,123 @@ final class SecurityAst {
      */
     static final class Flow {
 
-        private final Map<String, String> tainted = new HashMap<>();
-        private final java.util.Set<String> taintedReturns = new java.util.HashSet<>();
+        private final Map<String, String> fieldTaint = new HashMap<>();
+        private final Map<String, String> localTaint = new HashMap<>();
+        private final Set<String> fieldNames = new HashSet<>();
+        private final Set<String> taintedReturns = new HashSet<>();
 
         Flow(Node scope) {
-            Optional<ClassOrInterfaceDeclaration> type = classOf(scope);
-            // Class fields first (same-class inter-method)
-            if (type.isPresent()) {
-                ClassOrInterfaceDeclaration clazz = type.get();
-                for (int pass = 0; pass < 2; pass++) {
-                    for (FieldDeclaration field : clazz.findAll(FieldDeclaration.class)) {
-                        for (VariableDeclarator declarator : field.getVariables()) {
-                            if (declarator.getInitializer().isPresent()) {
-                                Optional<String> origin = sourceIn(declarator.getInitializer().get());
-                                if (origin.isPresent()) {
-                                    tainted.putIfAbsent(declarator.getNameAsString(), origin.get());
-                                }
-                            }
-                        }
-                    }
-                    for (MethodDeclaration method : clazz.findAll(MethodDeclaration.class)) {
-                        collectFromScope(method);
-                    }
-                    for (ConstructorDeclaration ctor : clazz.findAll(ConstructorDeclaration.class)) {
-                        collectFromScope(ctor);
-                    }
-                }
-            }
-            collectFromScope(scope);
+            Optional<TypeDeclaration<?>> type = classOf(scope);
+            type.ifPresent(this::collectClassFieldTaint);
+            collectFromScope(scope, localTaint);
             // Learn tainted returns before collecting assignments that call these methods.
             if (type.isPresent()) {
-                List<MethodDeclaration> methods = type.get().findAll(MethodDeclaration.class);
-                boolean changed;
-                int passes = 0;
-                do {
-                    changed = false;
-                    for (MethodDeclaration method : methods) {
-                        if (method.getBody().isEmpty()) {
-                            continue;
-                        }
-                        for (com.github.javaparser.ast.stmt.ReturnStmt ret
-                                : method.getBody().get().findAll(com.github.javaparser.ast.stmt.ReturnStmt.class)) {
-                            if (ret.getExpression().isPresent()
-                                    && sourceIn(ret.getExpression().get()).isPresent()) {
-                                changed |= taintedReturns.add(method.getNameAsString());
-                            }
-                        }
-                    }
-                } while (changed && ++passes <= methods.size());
-                collectFromScope(scope);
+                collectTaintedReturns(type.get());
+                collectFromScope(scope, localTaint);
             }
         }
 
-        private void collectFromScope(Node scope) {
+        private void collectClassFieldTaint(TypeDeclaration<?> clazz) {
+            for (FieldDeclaration field : clazz.findAll(FieldDeclaration.class)) {
+                for (VariableDeclarator declarator : field.getVariables()) {
+                    fieldNames.add(declarator.getNameAsString());
+                }
+            }
+            for (int pass = 0; pass < 2; pass++) {
+                collectFieldInitializerTaint(clazz);
+                for (MethodDeclaration method : clazz.findAll(MethodDeclaration.class)) {
+                    propagateFieldTaint(method);
+                }
+                for (ConstructorDeclaration ctor : clazz.findAll(ConstructorDeclaration.class)) {
+                    propagateFieldTaint(ctor);
+                }
+                for (CompactConstructorDeclaration compact : clazz.findAll(CompactConstructorDeclaration.class)) {
+                    propagateFieldTaint(compact);
+                }
+            }
+        }
+
+        private void collectFieldInitializerTaint(TypeDeclaration<?> clazz) {
+            for (FieldDeclaration field : clazz.findAll(FieldDeclaration.class)) {
+                for (VariableDeclarator declarator : field.getVariables()) {
+                    if (declarator.getInitializer().isPresent()) {
+                        sourceIn(declarator.getInitializer().get(), Map.of())
+                                .ifPresent(origin -> fieldTaint.putIfAbsent(declarator.getNameAsString(), origin));
+                    }
+                }
+            }
+        }
+
+        private void collectTaintedReturns(TypeDeclaration<?> clazz) {
+            List<MethodDeclaration> methods = clazz.findAll(MethodDeclaration.class);
+            boolean changed;
+            int passes = 0;
+            do {
+                changed = false;
+                for (MethodDeclaration method : methods) {
+                    if (markTaintedReturnIfFound(method)) {
+                        changed = true;
+                    }
+                }
+            } while (changed && ++passes <= methods.size());
+        }
+
+        private boolean markTaintedReturnIfFound(MethodDeclaration method) {
+            if (method.getBody().isEmpty()) {
+                return false;
+            }
+            Map<String, String> methodLocals = new HashMap<>();
+            collectFromScope(method, methodLocals);
+            boolean added = false;
+            for (com.github.javaparser.ast.stmt.ReturnStmt ret
+                    : method.getBody().get().findAll(com.github.javaparser.ast.stmt.ReturnStmt.class)) {
+                if (ret.getExpression().isPresent()
+                        && sourceIn(ret.getExpression().get(), methodLocals).isPresent()) {
+                    added |= taintedReturns.add(method.getNameAsString());
+                }
+            }
+            return added;
+        }
+
+        private void propagateFieldTaint(Node callable) {
+            Map<String, String> tempLocals = new HashMap<>();
+            collectFromScope(callable, tempLocals);
+            for (AssignExpr assign : callable.findAll(AssignExpr.class)) {
+                String targetName = assign.getTarget().isNameExpr()
+                        ? assign.getTarget().asNameExpr().getNameAsString()
+                        : (assign.getTarget().isFieldAccessExpr()
+                                ? assign.getTarget().asFieldAccessExpr().getNameAsString() : null);
+                if (targetName != null && fieldNames.contains(targetName) && !tempLocals.containsKey(targetName)) {
+                    sourceIn(assign.getValue(), tempLocals)
+                            .ifPresent(origin -> fieldTaint.putIfAbsent(targetName, origin));
+                }
+            }
+        }
+
+        private void collectFromScope(Node scope, Map<String, String> locals) {
             // Formal parameters of non-private methods are treated as untrusted (SQL / command injection demos).
             if (scope instanceof MethodDeclaration method && !method.isPrivate()) {
                 for (com.github.javaparser.ast.body.Parameter parameter : method.getParameters()) {
                     String pname = parameter.getNameAsString();
                     if (!pname.equals("this") && !parameter.getType().isPrimitiveType()) {
-                        tainted.putIfAbsent(pname, "parameter '" + pname + "'");
+                        locals.putIfAbsent(pname, "parameter '" + pname + "'");
                     }
                 }
             }
             for (int pass = 0; pass < 3; pass++) {
                 for (VariableDeclarator declarator : scope.findAll(VariableDeclarator.class)) {
                     if (declarator.getInitializer().isPresent()) {
-                        Optional<String> origin = sourceIn(declarator.getInitializer().get());
+                        Optional<String> origin = sourceIn(declarator.getInitializer().get(), locals);
                         if (origin.isPresent()) {
-                            tainted.putIfAbsent(declarator.getNameAsString(), origin.get());
+                            locals.putIfAbsent(declarator.getNameAsString(), origin.get());
                         }
                     }
                 }
                 for (AssignExpr assign : scope.findAll(AssignExpr.class)) {
                     if (assign.getTarget().isNameExpr()) {
-                        Optional<String> origin = sourceIn(assign.getValue());
+                        Optional<String> origin = sourceIn(assign.getValue(), locals);
                         if (origin.isPresent()) {
-                            tainted.putIfAbsent(assign.getTarget().asNameExpr().getNameAsString(), origin.get());
+                            locals.putIfAbsent(assign.getTarget().asNameExpr().getNameAsString(), origin.get());
                         }
                     }
                 }
@@ -308,6 +367,10 @@ final class SecurityAst {
         }
 
         Optional<String> sourceIn(Expression expression) {
+            return sourceIn(expression, localTaint);
+        }
+
+        private Optional<String> sourceIn(Expression expression, Map<String, String> locals) {
             for (MethodCallExpr call : expression.findAll(MethodCallExpr.class)) {
                 if (isLocalFileRead(call)) {
                     continue;
@@ -328,7 +391,10 @@ final class SecurityAst {
                 }
             }
             for (NameExpr name : expression.findAll(NameExpr.class)) {
-                String origin = tainted.get(name.getNameAsString());
+                String origin = locals.get(name.getNameAsString());
+                if (origin == null) {
+                    origin = fieldTaint.get(name.getNameAsString());
+                }
                 if (origin != null) {
                     return Optional.of(origin);
                 }

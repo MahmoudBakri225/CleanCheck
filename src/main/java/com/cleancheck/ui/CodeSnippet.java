@@ -1,9 +1,10 @@
 package com.cleancheck.ui;
 
+import com.cleancheck.analysis.SourceTextIO;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -59,8 +60,8 @@ public record CodeSnippet(
             if (file == null) {
                 return failure(fileName, "Source file not found: " + fileName);
             }
-            List<String> all = Files.readAllLines(file);
-            if (all.isEmpty()) {
+            List<String> all = Arrays.asList(SourceTextIO.read(file).text().split("\\R", -1));
+            if (all.isEmpty() || (all.size() == 1 && all.get(0).isEmpty())) {
                 return failure(fileName, "The source file is empty.");
             }
             int clamped = Math.max(1, Math.min(focus, all.size()));

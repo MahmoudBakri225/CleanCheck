@@ -36,7 +36,8 @@ public final class SourceDiscovery {
         if (!Files.isDirectory(root)) {
             throw new IOException("Project folder does not exist: " + root);
         }
-        return excludeConfigured(root, scanner.scan(root), engine);
+        List<PathMatcher> matchers = buildMatchers(engine);
+        return excludeConfigured(root, scanner.scan(root, matchers), matchers);
     }
 
     public String read(Path file) throws IOException {
@@ -47,7 +48,7 @@ public final class SourceDiscovery {
         return root.relativize(file.toAbsolutePath().normalize()).toString().replace('\\', '/');
     }
 
-    private List<Path> excludeConfigured(Path root, List<Path> files, RuleEngine engine) throws IOException {
+    private List<PathMatcher> buildMatchers(RuleEngine engine) throws IOException {
         List<PathMatcher> matchers = new ArrayList<>();
         for (String glob : engine.config().excludeGlobs()) {
             try {
@@ -56,6 +57,10 @@ public final class SourceDiscovery {
                 throw new IOException("Invalid CleanCheck exclude glob '" + glob + "'. Check cleancheck.properties.", ex);
             }
         }
+        return matchers;
+    }
+
+    private List<Path> excludeConfigured(Path root, List<Path> files, List<PathMatcher> matchers) {
         if (matchers.isEmpty()) {
             return files;
         }

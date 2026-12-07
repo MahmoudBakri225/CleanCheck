@@ -1,19 +1,21 @@
 package com.cleancheck.application;
 
 import com.cleancheck.analysis.Warning;
+import com.cleancheck.config.RuleConfig;
 import com.cleancheck.rules.RuleEngine;
-import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.treewalk.TreeWalk;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,9 +48,18 @@ public final class GitBaselineService {
      * Git repository. Use this check before calling {@link #warningsAtCommit} so
      * callers can show a sensible message instead of an exception.
      */
+    private Repository openRepository() throws IOException {
+        FileRepositoryBuilder builder = new FileRepositoryBuilder()
+                .findGitDir(projectRoot.toFile());
+        if (builder.getGitDir() == null) {
+            throw new IOException("No Git repository found at or above: " + projectRoot);
+        }
+        return builder.build();
+    }
+
     public boolean isGitRepo() {
-        try (Git git = Git.open(projectRoot.toFile())) {
-            return git.getRepository().getDirectory() != null;
+        try (Repository repo = openRepository()) {
+            return repo.getDirectory() != null;
         } catch (IOException ignored) {
             return false;
         }
@@ -59,8 +70,8 @@ public final class GitBaselineService {
      * {@link Optional#empty()} when the project has no commits yet.
      */
     public Optional<String> headCommit() {
-        try (Git git = Git.open(projectRoot.toFile())) {
-            ObjectId head = git.getRepository().resolve("HEAD");
+        try (Repository repo = openRepository()) {
+            ObjectId head = repo.resolve("HEAD");
             if (head == null) return Optional.empty();
             return Optional.of(head.abbreviate(7).name());
         } catch (IOException e) {
@@ -79,25 +90,32 @@ public final class GitBaselineService {
      * @throws IOException  when the repository cannot be opened
      */
     public List<Warning> warningsAtCommit(String revision) throws IOException {
-        try (Git git = Git.open(projectRoot.toFile())) {
-            Repository repo = git.getRepository();
+        try (Repository repo = openRepository()) {
             ObjectId revId = repo.resolve(revision);
             if (revId == null) {
                 return List.of();
             }
 
-            Map<String, String> sources = readSourcesAtRevision(repo, revId);
+            String prefix = "";
+            if (!repo.isBare() && repo.getWorkTree() != null) {
+                Path workTree = repo.getWorkTree().toPath().toAbsolutePath().normalize();
+                if (projectRoot.startsWith(workTree) && !projectRoot.equals(workTree)) {
+                    prefix = workTree.relativize(projectRoot).toString().replace('\\', '/') + "/";
+                }
+            }
+
+            Map<String, String> sources = readSourcesAtRevision(repo, revId, prefix);
             if (sources.isEmpty()) {
                 return List.of();
             }
 
-            RuleEngine engine = new RuleEngine();
+            RuleEngine engine = new RuleEngine(RuleConfig.loadForProject(projectRoot));
             List<Warning> warnings = new ArrayList<>();
             for (Map.Entry<String, String> entry : sources.entrySet()) {
                 warnings.addAll(engine.analyze(entry.getKey(), entry.getValue()));
             }
             warnings.addAll(engine.analyzeProject(sources));
-            return warnings;
+            return ProjectAnalyzer.deduplicate(warnings);
         }
     }
 
@@ -107,7 +125,7 @@ public final class GitBaselineService {
      * @return map from relative path ({@code com/example/Foo.java}) to source text
      */
     private static Map<String, String> readSourcesAtRevision(
-            Repository repo, ObjectId revId) throws IOException {
+            Repository repo, ObjectId revId, String prefix) throws IOException {
 
         Map<String, String> sources = new LinkedHashMap<>();
 
@@ -121,13 +139,14 @@ public final class GitBaselineService {
 
                 while (treeWalk.next()) {
                     String path = treeWalk.getPathString();
-                    if (!path.endsWith(".java")) {
+                    if (!path.endsWith(".java") || (!prefix.isEmpty() && !path.startsWith(prefix))) {
                         continue;
                     }
+                    String relative = prefix.isEmpty() ? path : path.substring(prefix.length());
                     ObjectId blobId = treeWalk.getObjectId(0);
                     byte[] bytes = reader.open(blobId).getBytes();
                     String source = new String(bytes, StandardCharsets.UTF_8);
-                    sources.put(path, source);
+                    sources.put(relative, source);
                 }
             }
         }
@@ -137,8 +156,7 @@ public final class GitBaselineService {
 
     /**
      * Convenience: computes the set of warnings that are NEW in the working tree
-     * compared to {@code revision}. Only the rule name + file + line are compared
-     * so that trivial reformatting does not make everything look new.
+     * compared to {@code revision}.
      *
      * @param currentWarnings  findings from the current working tree
      * @param revision         baseline Git revision
@@ -149,17 +167,19 @@ public final class GitBaselineService {
             List<Warning> currentWarnings, String revision) throws IOException {
 
         List<Warning> baseline = warningsAtCommit(revision);
-        // build a lookup key: ruleName|fileName (line is intentionally excluded
-        // so that code that just moved a few lines is not treated as new)
-        java.util.Set<String> baselineKeys = new java.util.HashSet<>();
+        Map<String, Integer> baselineCounts = new HashMap<>();
         for (Warning w : baseline) {
-            baselineKeys.add(w.getRuleName() + "|" + w.getFileName());
+            String key = w.getRuleName() + "|" + w.getFileName();
+            baselineCounts.merge(key, 1, Integer::sum);
         }
 
         List<Warning> newOnes = new ArrayList<>();
         for (Warning w : currentWarnings) {
             String key = w.getRuleName() + "|" + w.getFileName();
-            if (!baselineKeys.contains(key)) {
+            int remaining = baselineCounts.getOrDefault(key, 0);
+            if (remaining > 0) {
+                baselineCounts.put(key, remaining - 1);
+            } else {
                 newOnes.add(w);
             }
         }

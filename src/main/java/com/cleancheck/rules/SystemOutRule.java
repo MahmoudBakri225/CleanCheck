@@ -21,8 +21,12 @@ public class SystemOutRule implements Rule {
 
         JavaAst.parse(source).ifPresent(cu -> {
             for (MethodCallExpr call : cu.findAll(MethodCallExpr.class)) {
-                String code = call.toString();
-                if (code.startsWith("System.out.") || code.startsWith("System.err.")) {
+                if (call.getScope().isEmpty()) {
+                    continue;
+                }
+                String scope = call.getScope().get().toString();
+                if (scope.equals("System.out") || scope.equals("System.err")
+                        || scope.equals("java.lang.System.out") || scope.equals("java.lang.System.err")) {
                     warnings.add(new Warning(
                             fileName,
                             JavaAst.line(call),

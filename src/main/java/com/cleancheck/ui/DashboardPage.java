@@ -3,7 +3,6 @@ package com.cleancheck.ui;
 import static com.cleancheck.ui.GuiTheme.*;
 import static com.cleancheck.ui.UiKit.*;
 
-import com.cleancheck.fix.FixEngine;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;

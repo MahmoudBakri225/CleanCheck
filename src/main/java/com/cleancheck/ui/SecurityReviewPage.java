@@ -3,7 +3,6 @@ package com.cleancheck.ui;
 import static com.cleancheck.ui.GuiTheme.*;
 import static com.cleancheck.ui.UiKit.*;
 
-import com.cleancheck.fix.FixEngine;
 import com.cleancheck.security.SecurityCatalog;
 import com.cleancheck.security.SecurityScore;
 
@@ -11,13 +10,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
 import javafx.scene.Group;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.FlowPane;

@@ -4,12 +4,9 @@ import com.cleancheck.analysis.SourceTextIO;
 
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -33,6 +30,10 @@ public class JavaFileScanner {
     private static final int MAX_JAVA_FILES = 25_000;
 
     public List<Path> scan(Path folder) throws IOException {
+        return scan(folder, List.of());
+    }
+
+    public List<Path> scan(Path folder, List<PathMatcher> excludeMatchers) throws IOException {
         if (Files.isSymbolicLink(folder)) {
             throw new IOException("Project root must not be a symbolic link: " + folder.toAbsolutePath().normalize());
         }
@@ -40,6 +41,7 @@ public class JavaFileScanner {
             throw new IOException("Folder does not exist: " + folder);
         }
 
+        List<PathMatcher> matchers = excludeMatchers == null ? List.of() : excludeMatchers;
         Path root = folder.toAbsolutePath().normalize();
         List<Path> javaFiles = new ArrayList<>();
         Files.walkFileTree(folder, new SimpleFileVisitor<>() {
@@ -51,7 +53,7 @@ public class JavaFileScanner {
                     if (depth > MAX_RELATIVE_DEPTH) {
                         return FileVisitResult.SKIP_SUBTREE;
                     }
-                    if (isExcluded(folder, directory)) {
+                    if (isExcluded(root, absolute, List.of())) {
                         return FileVisitResult.SKIP_SUBTREE;
                     }
                 }
@@ -61,7 +63,8 @@ public class JavaFileScanner {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
                 if (!Files.isSymbolicLink(file) && attributes.isRegularFile()
-                        && !isExcluded(folder, file) && file.toString().endsWith(".java")) {
+                        && file.toString().endsWith(".java")
+                        && !isExcluded(root, file.toAbsolutePath().normalize(), matchers)) {
                     javaFiles.add(file);
                     if (javaFiles.size() > MAX_JAVA_FILES) {
                         return FileVisitResult.TERMINATE;
@@ -78,9 +81,8 @@ public class JavaFileScanner {
         return List.copyOf(javaFiles);
     }
 
-    private boolean isExcluded(Path folder, Path file) {
-        Path root = folder.toAbsolutePath().normalize();
-        Path relative = root.relativize(file.toAbsolutePath().normalize());
+    private boolean isExcluded(Path root, Path normalizedTarget, List<PathMatcher> matchers) {
+        Path relative = root.relativize(normalizedTarget);
         boolean insideSources = false;
         for (Path part : relative) {
             String name = part.toString().toLowerCase(Locale.ROOT);
@@ -91,6 +93,14 @@ public class JavaFileScanner {
                 insideSources = true;
             } else if (!insideSources && BUILD_OUTPUT.contains(name)) {
                 return true;
+            }
+        }
+        if (!matchers.isEmpty()) {
+            Path unixRelative = Path.of(relative.toString().replace('\\', '/'));
+            for (PathMatcher matcher : matchers) {
+                if (matcher.matches(unixRelative)) {
+                    return true;
+                }
             }
         }
         return false;

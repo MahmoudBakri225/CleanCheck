@@ -99,7 +99,7 @@ public final class ProjectAnalyzer {
      * first occurrence and the original order. Done here so the dashboard, HTML/PDF/JSON/SARIF/CSV
      * reports, the CI gate and the score all count the same findings.
      */
-    static List<Warning> deduplicate(List<Warning> warnings) {
+    public static List<Warning> deduplicate(List<Warning> warnings) {
         Map<String, Warning> unique = new LinkedHashMap<>();
         for (Warning w : warnings) {
             String key = w.getFileName() + "|" + w.getLineNumber() + "|" + w.getRuleName()

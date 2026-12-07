@@ -1,7 +1,6 @@
 package com.cleancheck.rules;
 
 import com.github.javaparser.ast.body.FieldDeclaration;
-import com.github.javaparser.ast.Modifier;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
 import com.cleancheck.analysis.Warning;
@@ -22,10 +21,7 @@ public class EncapsulationRule implements Rule {
 
         JavaAst.parse(source).ifPresent(cu -> {
             for (FieldDeclaration field : cu.findAll(FieldDeclaration.class)) {
-                if (field.isPublic() && field.isStatic() && field.isFinal()) {
-                    continue;
-                }
-                if (field.findAncestor(com.github.javaparser.ast.body.ClassOrInterfaceDeclaration.class)
+                if (JavaAst.ancestor(field, com.github.javaparser.ast.body.ClassOrInterfaceDeclaration.class)
                         .map(com.github.javaparser.ast.body.ClassOrInterfaceDeclaration::isInterface).orElse(false)
                         || (field.isStatic() && field.isFinal())) {
                     continue;

@@ -190,44 +190,43 @@ final class IssueMatcher {
      *    + closest line
      */
 
+    static int findExactLineMatch(
+            IssueData previousIssue,
+            List<IssueData> currentIssues,
+            boolean[] currentMatched
+    ) {
+        for (int currentIndex = 0; currentIndex < currentIssues.size(); currentIndex++) {
+            if (currentMatched[currentIndex]) {
+                continue;
+            }
+            IssueData currentIssue = currentIssues.get(currentIndex);
+            if (previousIssue.fingerprint().equals(currentIssue.fingerprint())
+                    && previousIssue.lineNumber() == currentIssue.lineNumber()) {
+                return currentIndex;
+            }
+        }
+        return -1;
+    }
+
     static int findBestMatchingIssue(
+            IssueData previousIssue,
+            List<IssueData> currentIssues,
+            boolean[] currentMatched
+    ) {
+        int exact = findExactLineMatch(previousIssue, currentIssues, currentMatched);
+        if (exact != -1) {
+            return exact;
+        }
+        return findClosestMatch(previousIssue, currentIssues, currentMatched);
+    }
+
+    static int findClosestMatch(
             IssueData previousIssue,
             List<IssueData> currentIssues,
             boolean[] currentMatched
     ) {
 
         int bestIndex = -1;
-
-        /*
-         * ---------------------------------------------------------
-         * STEP 1
-         * Same fingerprint + same line
-         * ---------------------------------------------------------
-         */
-
-        for (int currentIndex = 0;
-             currentIndex < currentIssues.size();
-             currentIndex++) {
-
-            if (currentMatched[currentIndex]) {
-                continue;
-            }
-
-            IssueData currentIssue =
-                    currentIssues.get(currentIndex);
-
-            if (!previousIssue.fingerprint().equals(
-                    currentIssue.fingerprint())) {
-
-                continue;
-            }
-
-            if (previousIssue.lineNumber() ==
-                    currentIssue.lineNumber()) {
-
-                return currentIndex;
-            }
-        }
 
         /*
          * ---------------------------------------------------------

@@ -152,7 +152,8 @@ public final class MetricsPage {
         Label big = new Label(score < 0 ? "\u2014" : String.valueOf(score));
         big.setStyle("-fx-text-fill: " + TEXT + "; -fx-font-size: 64px; -fx-font-weight: bold;");
         Label rate = new Label(rating);
-        rate.setStyle("-fx-text-fill: " + (score >= 75 ? SUCCESS : score >= 50 ? WARNING : CRITICAL)
+        String rateColor = score < 0 ? MUTED : (score >= 75 ? SUCCESS : score >= 50 ? WARNING : CRITICAL);
+        rate.setStyle("-fx-text-fill: " + rateColor
                 + "; -fx-font-size: 16px; -fx-font-weight: bold;");
         Label hint = new Label(open + " open findings  ·  critical weighted highest");
         hint.setStyle(muted(12));
@@ -209,8 +210,10 @@ public final class MetricsPage {
             Label title = new Label(shown + ".  " + entry.rule() + "  (" + row.getIssues() + ")");
             title.setStyle(strong(14));
             VBox item = new VBox(4, title,
-                    wrapped(entry.problem(), "-fx-text-fill: " + TEXT + "; -fx-font-size: 13px;"),
-                    wrapped("First step: " + entry.steps().get(0), muted(12)));
+                    wrapped(entry.problem(), "-fx-text-fill: " + TEXT + "; -fx-font-size: 13px;"));
+            if (!entry.steps().isEmpty()) {
+                item.getChildren().add(wrapped("First step: " + entry.steps().get(0), muted(12)));
+            }
             item.setPadding(new Insets(0, 0, 4, 0));
             box.getChildren().add(item);
         }

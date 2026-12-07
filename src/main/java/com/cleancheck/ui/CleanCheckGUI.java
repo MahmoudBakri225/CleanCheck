@@ -1,23 +1,12 @@
 package com.cleancheck.ui;
 
-import com.cleancheck.analysis.Warning;
-import com.cleancheck.analysis.Severity;
-import com.cleancheck.application.CleanCheck;
 import com.cleancheck.application.AnalysisResult;
 import com.cleancheck.application.ProjectAnalyzer;
 import com.cleancheck.report.ReportWriter;
-import com.cleancheck.fix.FixEngine;
-import com.cleancheck.fix.VerifiedFix;
-import com.cleancheck.fix.FixVerificationService;
-import com.cleancheck.rules.RuleEducation;
 
 import static com.cleancheck.ui.UiKit.*;
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.concurrent.Task;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.collections.transformation.FilteredList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -26,40 +15,22 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.SelectionMode;
-import javafx.scene.control.Separator;
-import javafx.scene.control.TableCell;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableRow;
-import javafx.scene.control.TableView;
-import javafx.scene.control.TextArea;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.input.MouseButton;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -156,6 +127,11 @@ public class CleanCheckGUI extends Application {
     // =========================================================
     @Override
     public void start(Stage stage) {
+        try {
+            com.cleancheck.database.DatabaseInitializer.initializeDatabase();
+        } catch (java.sql.SQLException ex) {
+            System.err.println("Could not initialize local database: " + ex.getMessage());
+        }
 
         BorderPane root = new BorderPane();
 
@@ -174,6 +150,7 @@ public class CleanCheckGUI extends Application {
                 codeReview,
                 this::applySelectedFix,
                 this::rollbackLastFix,
+                this::applyAllAutoFixable,
                 () -> projectPath,
                 this::setStatus,
                 () -> analysisRunning || fixRunning
@@ -190,6 +167,7 @@ public class CleanCheckGUI extends Application {
             public Button startButton() { return startButton; }
             public IssuesWorkspace issues() { return issues; }
             public void requestAnalysis() { startAnalysis(); }
+            public void requestAnalysis(boolean verifyLastFix) { analysis.startAnalysis(verifyLastFix); }
             public boolean analysisRunningOrFix() { return analysisRunning || fixRunning; }
             public DashboardController dashboard() { return dashboard; }
             public javafx.scene.layout.Pane rootPane() { return rootPane; }
@@ -323,9 +301,10 @@ public class CleanCheckGUI extends Application {
     private VBox createHeader(Stage stage) {
 
         // Use the transparent project logo so the wordmark and tagline stay visible.
-        Image logoImage = new Image(CleanCheckGUI.class
-                .getResource("/com/cleancheck/ui/cleancheck-logo-transparent.png").toExternalForm(), true);
-        ImageView logo = new ImageView(logoImage);
+        java.net.URL logoUrl = CleanCheckGUI.class.getResource("/com/cleancheck/ui/cleancheck-logo-transparent.png");
+        ImageView logo = logoUrl == null
+                ? new ImageView()
+                : new ImageView(new Image(logoUrl.toExternalForm(), true));
         logo.setFitWidth(140);
         logo.setFitHeight(126);
         logo.setPreserveRatio(true);
@@ -495,20 +474,41 @@ public class CleanCheckGUI extends Application {
 
     /** Opens a project chosen from Home (recent list or drag and drop). */
     private void openProject(Path path) {
-        if (fixRunning) {
-            setStatus("Wait for the verified fix to finish before changing projects.", WARNING);
+        if (analysisRunning || fixRunning) {
+            setStatus("Wait for the current project operation to finish before changing projects.", WARNING);
             return;
         }
+        boolean changed = projectPath == null || !projectPath.toAbsolutePath().normalize()
+                .equals(path.toAbsolutePath().normalize());
         projectPath = path;
+        if (changed) {
+            lastAnalysis = null;
+            if (fix != null) {
+                fix.clearLastFix();
+            }
+            if (issues != null) {
+                issues.allIssues.clear();
+                issues.resolvedIssues.clear();
+                issues.applyIssuesFilter();
+            }
+            resultsPage.clear();
+            dashboard.clear(metricsPage);
+            securityPage.clear();
+            clearIssueDetails();
+        }
         updateRollbackAvailability();
+        regressionPage.refresh();
+        historyPage.refresh();
+        if (analyzePage != null) {
+            analyzePage.refresh();
+        }
         if (projectLabel != null) {
             Path name = path.getFileName();
             projectLabel.setText(FOLDER + (name == null ? path.toString() : name.toString()));
             projectLabel.setTooltip(new javafx.scene.control.Tooltip(path.toAbsolutePath().toString()));
         }
-        clearIssueDetails();
         showPage("Dashboard");
-        setStatus("Project ready: " + path.getFileName(), SUCCESS);
+        setStatus("Project ready: " + (path.getFileName() == null ? path.toString() : path.getFileName()), SUCCESS);
     }
 
     // =========================================================
@@ -548,6 +548,10 @@ public class CleanCheckGUI extends Application {
     // =========================================================
     private void applySelectedFix() {
         fix.applySelectedFix();
+    }
+
+    private void applyAllAutoFixable() {
+        fix.applyAllAutoFixable();
     }
 
     private void finishVerifiedFix(IssueRow issue, String fileName, String rule, FixCoordinator.FixExecution execution) {
@@ -633,33 +637,6 @@ public class CleanCheckGUI extends Application {
 
         metricsPage.show(issues.allIssues, dashboard.lastScore());
         securityPage.show(issues.allIssues);
-    }
-
-    // =========================================================
-    // SMALL UI HELPERS
-    // =========================================================
-    private String severityColor(
-            String severity
-    ) {
-
-        if (severity == null) {
-            return TEXT;
-        }
-
-        switch (severity.toUpperCase()) {
-
-            case "CRITICAL":
-                return CRITICAL;
-
-            case "WARNING":
-                return WARNING;
-
-            case "INFO":
-                return INFO;
-
-            default:
-                return TEXT;
-        }
     }
 
     // =========================================================

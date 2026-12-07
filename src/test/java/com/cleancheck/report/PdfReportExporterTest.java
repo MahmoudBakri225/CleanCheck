@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PdfReportExporterTest {
@@ -28,5 +29,15 @@ class PdfReportExporterTest {
         byte[] bytes = Files.readAllBytes(pdf);
         assertTrue(bytes.length > 500, "PDF should not be empty");
         assertEquals("%PDF-", new String(bytes, 0, 5, StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    // Purpose: ensures PdfReportExporter refuses to overwrite an analyzed Java source file.
+    void refusesToOverwriteAnalyzedSource() throws Exception {
+        Path source = directory.resolve("Example.java");
+        Files.writeString(source, "class Example { }\n");
+        AnalysisResult result = new ProjectAnalyzer().analyze(directory);
+
+        assertThrows(java.io.IOException.class, () -> PdfReportExporter.write(result, source));
     }
 }

@@ -1,6 +1,7 @@
 package com.cleancheck.rules;
 
 import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.EmptyStmt;
 import com.github.javaparser.ast.stmt.IfStmt;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
@@ -22,8 +23,9 @@ public class EmptyIfRule implements Rule {
 
         JavaAst.parse(source).ifPresent(cu -> {
             for (IfStmt ifStmt : cu.findAll(IfStmt.class)) {
-                if (ifStmt.getThenStmt() instanceof BlockStmt block
-                        && block.getStatements().isEmpty()) {
+                boolean empty = (ifStmt.getThenStmt() instanceof BlockStmt block && block.getStatements().isEmpty())
+                        || ifStmt.getThenStmt() instanceof EmptyStmt;
+                if (empty) {
                     warnings.add(new Warning(
                             fileName,
                             JavaAst.line(ifStmt),

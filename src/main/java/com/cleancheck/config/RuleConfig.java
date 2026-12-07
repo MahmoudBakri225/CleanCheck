@@ -32,8 +32,54 @@ import java.util.Set;
 public final class RuleConfig {
     public static final String FILE_NAME = "cleancheck.properties";
     private static final String SEVERITY_PREFIX = "severity.";
+    private static final String GATE_MIN_SCORE = "quality.gate.minScore";
+    private static final String GATE_FAIL_ON_CRITICAL = "quality.gate.failOnCritical";
+
+    public record GateConfig(Integer minScore, Boolean failOnCritical) {
+        public static GateConfig empty() {
+            return new GateConfig(null, null);
+        }
+    }
 
     private RuleConfig() {
+    }
+
+    /** Reads optional CI quality-gate defaults from cleancheck.properties. */
+    public static GateConfig loadGateConfig(Path projectRoot) {
+        String override = System.getProperty("cleancheck.config");
+        Path configPath = (override != null && !override.isBlank())
+                ? Path.of(override)
+                : (projectRoot == null ? Path.of(FILE_NAME) : projectRoot.resolve(FILE_NAME));
+        if (!Files.isRegularFile(configPath)) {
+            return GateConfig.empty();
+        }
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(configPath, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        } catch (IOException | IllegalArgumentException ex) {
+            return GateConfig.empty();
+        }
+        Integer minScore = null;
+        String rawMin = properties.getProperty(GATE_MIN_SCORE);
+        if (rawMin != null && !rawMin.isBlank()) {
+            try {
+                int parsed = Integer.parseInt(rawMin.trim());
+                if (parsed >= 0 && parsed <= 100) {
+                    minScore = parsed;
+                }
+            } catch (NumberFormatException ignored) {
+                // ignore invalid score
+            }
+        }
+        Boolean failOnCritical = null;
+        String rawFail = properties.getProperty(GATE_FAIL_ON_CRITICAL);
+        if (rawFail != null && !rawFail.isBlank()) {
+            String trimmed = rawFail.trim().toLowerCase(Locale.ROOT);
+            if ("true".equals(trimmed) || "false".equals(trimmed)) {
+                failOnCritical = Boolean.parseBoolean(trimmed);
+            }
+        }
+        return new GateConfig(minScore, failOnCritical);
     }
 
     public static CleanCheckConfig load() {
@@ -129,4 +175,55 @@ public final class RuleConfig {
 
         return new CleanCheckConfig(disabled, thresholds, severities, excludes);
     }
+
+    /** Writes a documented default {@code cleancheck.properties} file inside {@code projectDir}. */
+    public static Path writeDefaultConfig(Path projectDir, boolean force) throws IOException {
+        Path normalized = projectDir.toAbsolutePath().normalize();
+        if (!Files.isDirectory(normalized)) {
+            throw new IOException("Project folder does not exist: " + normalized);
+        }
+        Path target = normalized.resolve(FILE_NAME);
+        if (Files.exists(target) && !force) {
+            throw new IOException(target + " already exists. Pass --force to overwrite.");
+        }
+        Files.writeString(target, DEFAULT_CONFIG_TEMPLATE, StandardCharsets.UTF_8);
+        return target;
+    }
+
+    private static final String DEFAULT_CONFIG_TEMPLATE = """
+            # ============================================================
+            # CleanCheck configuration file
+            # Place this file in your project root to customize analysis.
+            # ============================================================
+
+            # --- Disable specific quality rules (comma-separated) --------
+            # rules.disabled = System Out, Magic Number, Unused Import
+
+            # --- Disable specific OWASP security rules -------------------
+            # security.rules.disabled = Information Leak, Insecure Random
+
+            # --- Adjust thresholds ---------------------------------------
+            method.maxParameters       = 5
+            method.maxLines            = 30
+            method.maxComplexity       = 10
+            class.maxLines             = 300
+            nesting.maxDepth           = 4
+            solid.srp.maxPublicMethods = 12
+            solid.ocp.maxSwitchEntries = 6
+            solid.isp.maxMethods       = 8
+            duplicate.minStatements    = 4
+
+            # --- Override severity for a specific rule -------------------
+            # severity.Empty_Method = CRITICAL
+            # severity.System_Out   = WARNING
+            # severity.Magic_Number = INFO
+
+            # --- Exclude paths from analysis (glob patterns) -------------
+            # exclude = **/generated/**, **/*Test.java, **/test/**
+
+            # --- CI quality gate -----------------------------------------
+            # Used by CiRunner when CLI flags are omitted
+            # quality.gate.minScore       = 70
+            # quality.gate.failOnCritical = true
+            """;
 }

@@ -1,6 +1,8 @@
 package com.cleancheck.rules;
 
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.CallableDeclaration;
+import com.github.javaparser.ast.body.CompactConstructorDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
 import com.github.javaparser.ast.expr.BinaryExpr;
@@ -59,12 +61,30 @@ public class CyclomaticComplexityRule implements Rule {
                     ));
                 }
             }
+            for (CompactConstructorDeclaration compact : cu.findAll(CompactConstructorDeclaration.class)) {
+                int complexity = complexity(compact);
+                if (complexity > max) {
+                    warnings.add(new Warning(
+                            fileName,
+                            JavaAst.line(compact),
+                            getName(),
+                            Severity.WARNING,
+                            "'" + compact.getNameAsString() + "' has cyclomatic complexity " + complexity
+                                    + " (limit " + max + ").",
+                            "Extract branches into smaller methods or simplify the conditions."
+                    ));
+                }
+            }
         });
 
         return warnings;
     }
 
     public static int complexity(CallableDeclaration<?> callable) {
+        return complexity((Node) callable);
+    }
+
+    public static int complexity(Node callable) {
         int count = 1;
         count += owned(callable, IfStmt.class);
         count += owned(callable, ForStmt.class);
@@ -74,20 +94,31 @@ public class CyclomaticComplexityRule implements Rule {
         count += owned(callable, CatchClause.class);
         count += owned(callable, ConditionalExpr.class);
         count += (int) callable.findAll(SwitchEntry.class).stream()
-                .filter(entry -> entry.findAncestor(CallableDeclaration.class).orElse(null) == callable)
+                .filter(entry -> enclosingCallable(entry) == callable)
                 .filter(entry -> !entry.getLabels().isEmpty())
                 .count();
         count += (int) callable.findAll(BinaryExpr.class).stream()
-                .filter(binary -> binary.findAncestor(CallableDeclaration.class).orElse(null) == callable)
+                .filter(binary -> enclosingCallable(binary) == callable)
                 .filter(b -> b.getOperator() == BinaryExpr.Operator.AND
                         || b.getOperator() == BinaryExpr.Operator.OR)
                 .count();
         return count;
     }
 
-    private static int owned(CallableDeclaration<?> callable, Class<? extends com.github.javaparser.ast.Node> type) {
+    private static Node enclosingCallable(Node node) {
+        Node current = node.getParentNode().orElse(null);
+        while (current != null) {
+            if (current instanceof CallableDeclaration<?> || current instanceof CompactConstructorDeclaration) {
+                return current;
+            }
+            current = current.getParentNode().orElse(null);
+        }
+        return null;
+    }
+
+    private static int owned(Node callable, Class<? extends Node> type) {
         return (int) callable.findAll(type).stream()
-                .filter(node -> node.findAncestor(CallableDeclaration.class).orElse(null) == callable)
+                .filter(node -> enclosingCallable(node) == callable)
                 .count();
     }
 }

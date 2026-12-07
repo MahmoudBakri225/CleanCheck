@@ -4,6 +4,7 @@ import com.cleancheck.database.DatabaseConnection;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 
 /** Quality history table of the HTML report (reads the SQLite history). */
 final class QualityHistorySection {
@@ -219,7 +220,7 @@ final class QualityHistorySection {
                 }
             }
 
-        } catch (Exception e) {
+        } catch (SQLException e) {
 
             html.append("""
                 <tr>

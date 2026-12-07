@@ -28,13 +28,13 @@ public class UnusedImportRule implements Rule {
         JavaAst.parse(source).ifPresent(cu -> {
             Set<String> used = new HashSet<>();
             for (SimpleName name : cu.findAll(SimpleName.class)) {
-                if (name.findAncestor(ImportDeclaration.class).isEmpty()) {
+                if (JavaAst.ancestor(name, ImportDeclaration.class).isEmpty()) {
                     used.add(name.getIdentifier());
                 }
             }
             for (Name name : cu.findAll(Name.class)) {
-                if (name.findAncestor(ImportDeclaration.class).isEmpty()
-                        && name.findAncestor(PackageDeclaration.class).isEmpty()) {
+                if (JavaAst.ancestor(name, ImportDeclaration.class).isEmpty()
+                        && JavaAst.ancestor(name, PackageDeclaration.class).isEmpty()) {
                     used.add(name.getIdentifier());
                 }
             }

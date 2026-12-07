@@ -1,6 +1,6 @@
 package com.cleancheck.application;
 
-import com.cleancheck.analysis.Severity;
+import com.cleancheck.config.RuleConfig;
 import com.cleancheck.quality.QualityGate;
 import com.cleancheck.quality.QualityScore;
 import com.cleancheck.report.HtmlReportGenerator;
@@ -17,6 +17,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
 
 /**
  * Read-only command line entry point for CI pipelines.
@@ -42,49 +44,33 @@ public final class CiRunner {
     public static int run(String[] args, PrintStream out, PrintStream err) {
         if (args.length == 0) {
             err.println("Usage: CiRunner <project> [--json file] [--html file] [--sarif file] "
-                    + "[--csv file] [--min-score N] [--fail-on-critical] "
+                    + "[--csv file] [--pdf file] [--min-score N] [--fail-on-critical] "
                     + "[--notify-slack URL] [--notify-email address]");
             return EXIT_ERROR;
         }
-        Path project = Path.of(args[0]);
-        Path jsonFile = null;
-        Path htmlFile = null;
-        Path sarifFile = null;
-        Path csvFile = null;
-        Path pdfReportFile = null;
-        int minScore = 0;
-        boolean failOnCritical = false;
-        String slackWebhook = null;
-        String notifyEmail = null;
+        Path project = Path.of(args[0]).toAbsolutePath().normalize();
+        CliOptions options = new CliOptions();
 
         try {
-            for (int i = 1; i < args.length; i++) {
-                switch (args[i]) {
-                    case "--json"           -> jsonFile      = Path.of(requireValue(args, ++i, "--json"));
-                    case "--html"           -> htmlFile      = Path.of(requireValue(args, ++i, "--html"));
-                    case "--sarif"          -> sarifFile     = Path.of(requireValue(args, ++i, "--sarif"));
-                    case "--csv"            -> csvFile       = Path.of(requireValue(args, ++i, "--csv"));
-                    case "--pdf"            -> pdfReportFile = Path.of(requireValue(args, ++i, "--pdf"));
-                    case "--min-score"      -> minScore      = Integer.parseInt(requireValue(args, ++i, "--min-score"));
-                    case "--fail-on-critical" -> failOnCritical = true;
-                    case "--notify-slack"   -> slackWebhook  = requireValue(args, ++i, "--notify-slack");
-                    case "--notify-email"   -> notifyEmail   = requireValue(args, ++i, "--notify-email");
-                    default -> {
-                        err.println("Unknown option: " + args[i]);
-                        return EXIT_ERROR;
-                    }
-                }
-            }
+            parseOptions(args, options);
         } catch (RuntimeException ex) {
             err.println("Invalid arguments: " + ex.getMessage());
             return EXIT_ERROR;
         }
-        if (minScore < 0 || minScore > 100) {
+        RuleConfig.GateConfig gateDefaults = RuleConfig.loadGateConfig(project);
+        if (!options.minScoreProvided && gateDefaults.minScore() != null) {
+            options.minScore = gateDefaults.minScore();
+        }
+        if (!options.failOnCriticalProvided && gateDefaults.failOnCritical() != null) {
+            options.failOnCritical = gateDefaults.failOnCritical();
+        }
+        if (options.minScore < 0 || options.minScore > 100) {
             err.println("Invalid --min-score: value must be between 0 and 100.");
             return EXIT_ERROR;
         }
         try {
-            rejectCollidingOutputs(jsonFile, htmlFile, sarifFile, csvFile);
+            rejectCollidingOutputs(options.jsonFile, options.htmlFile, options.sarifFile,
+                    options.csvFile, options.pdfReportFile);
         } catch (IOException ex) {
             err.println("Invalid report destinations: " + ex.getMessage());
             return EXIT_ERROR;
@@ -94,13 +80,13 @@ public final class CiRunner {
             QualityScore quality = new QualityScore();
             int score = quality.calculate(result.warnings(), result.totalSourceLines());
             int critical = quality.countCritical(result.warnings());
-            if (jsonFile  != null) JsonReportExporter.write(result, jsonFile);
-            if (sarifFile != null) SarifReportExporter.write(result, sarifFile);
-            if (csvFile   != null) CsvReportExporter.write(result, csvFile);
-            if (htmlFile  != null) new HtmlReportGenerator().generateStandalone(result, htmlFile);
-            if (pdfReportFile != null) com.cleancheck.report.PdfReportExporter.write(result, pdfReportFile);
+            if (options.jsonFile      != null) JsonReportExporter.write(result, options.jsonFile);
+            if (options.sarifFile     != null) SarifReportExporter.write(result, options.sarifFile);
+            if (options.csvFile       != null) CsvReportExporter.write(result, options.csvFile);
+            if (options.htmlFile      != null) new HtmlReportGenerator().generateStandalone(result, options.htmlFile);
+            if (options.pdfReportFile != null) com.cleancheck.report.PdfReportExporter.write(result, options.pdfReportFile);
 
-            QualityGate gate = new QualityGate(minScore, score, failOnCritical ? critical : 0);
+            QualityGate gate = new QualityGate(options.minScore, score, options.failOnCritical ? critical : 0);
             String summary = "CleanCheck CI: files=" + result.javaFiles().size()
                     + " issues=" + result.warnings().size()
                     + " critical=" + critical
@@ -113,14 +99,16 @@ public final class CiRunner {
 
             // --- optional notifications on gate failure ---
             if (!passed) {
-                if (slackWebhook != null && !slackWebhook.isBlank()) {
-                    sendSlackNotification(slackWebhook, score, critical,
-                            result.warnings().size(), project.getFileName().toString(), err);
+                if (options.slackWebhook != null && !options.slackWebhook.isBlank()) {
+                    String projectName = project.getFileName() == null
+                            ? project.toString() : project.getFileName().toString();
+                    sendSlackNotification(options.slackWebhook, score, critical,
+                            result.warnings().size(), projectName, err);
                 }
-                if (notifyEmail != null && !notifyEmail.isBlank()) {
+                if (options.notifyEmail != null && !options.notifyEmail.isBlank()) {
                     // Log only: full SMTP would need a mail library;
                     // this records the intent so a CI wrapper can act on it.
-                    out.println("NOTIFY_EMAIL=" + notifyEmail
+                    out.println("NOTIFY_EMAIL=" + options.notifyEmail
                             + " SUBJECT=[CleanCheck] Gate failed: score=" + score);
                 }
             }
@@ -133,17 +121,60 @@ public final class CiRunner {
         }
     }
 
+    private static final class CliOptions {
+        private Path jsonFile;
+        private Path htmlFile;
+        private Path sarifFile;
+        private Path csvFile;
+        private Path pdfReportFile;
+        private int minScore;
+        private boolean minScoreProvided;
+        private boolean failOnCritical;
+        private boolean failOnCriticalProvided;
+        private String slackWebhook;
+        private String notifyEmail;
+    }
+
+    private static final Map<String, BiConsumer<CliOptions, String>> VALUE_OPTIONS = Map.of(
+            "--json", (opts, value) -> opts.jsonFile = Path.of(value),
+            "--html", (opts, value) -> opts.htmlFile = Path.of(value),
+            "--sarif", (opts, value) -> opts.sarifFile = Path.of(value),
+            "--csv", (opts, value) -> opts.csvFile = Path.of(value),
+            "--pdf", (opts, value) -> opts.pdfReportFile = Path.of(value),
+            "--min-score", (opts, value) -> {
+                opts.minScore = Integer.parseInt(value);
+                opts.minScoreProvided = true;
+            },
+            "--notify-slack", (opts, value) -> opts.slackWebhook = value,
+            "--notify-email", (opts, value) -> opts.notifyEmail = value
+    );
+
+    private static void parseOptions(String[] args, CliOptions options) {
+        for (int i = 1; i < args.length; i++) {
+            String flag = args[i];
+            if ("--fail-on-critical".equals(flag)) {
+                options.failOnCritical = true;
+                options.failOnCriticalProvided = true;
+                continue;
+            }
+            BiConsumer<CliOptions, String> handler = VALUE_OPTIONS.get(flag);
+            if (handler == null) {
+                throw new IllegalArgumentException("Unknown option: " + flag);
+            }
+            handler.accept(options, requireValue(args, ++i, flag));
+        }
+    }
+
     // --- Slack notification via incoming webhook (HTTP POST, no extra libs) ---
     private static void sendSlackNotification(String webhookUrl, int score, int critical,
             int total, String project, PrintStream err) {
         try {
-            String payload = "{"
-                    + "\"text\":\"*CleanCheck Quality Gate FAILED* :x:\\n"
-                    + "Project: `" + project + "`\\n"
+            String markdownText = "*CleanCheck Quality Gate FAILED* :x:\n"
+                    + "Project: `" + project + "`\n"
                     + "Score: `" + score + "/100` | "
                     + "Critical: `" + critical + "` | "
-                    + "Total issues: `" + total + "`\""
-                    + "}";
+                    + "Total issues: `" + total + "`";
+            String payload = "{\"text\":" + JsonReportExporter.quote(markdownText) + "}";
             byte[] body = payload.getBytes(StandardCharsets.UTF_8);
             HttpURLConnection conn = (HttpURLConnection) URI.create(webhookUrl).toURL().openConnection();
             conn.setRequestMethod("POST");
@@ -158,7 +189,7 @@ public final class CiRunner {
             if (code < 200 || code >= 300) {
                 err.println("Slack notification returned HTTP " + code);
             }
-        } catch (Exception ex) {
+        } catch (IOException | IllegalArgumentException ex) {
             // Notification failure must never abort the CI run.
             err.println("Could not send Slack notification: " + ex.getMessage());
         }

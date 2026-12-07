@@ -1,11 +1,11 @@
 package com.cleancheck.rules;
 
-import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.CompactConstructorDeclaration;
+import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.expr.AnnotationExpr;
-import com.github.javaparser.ast.expr.ArrayInitializerExpr;
-import com.github.javaparser.ast.expr.Expression;
-import com.github.javaparser.ast.expr.MemberValuePair;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
 import com.github.javaparser.ast.comments.LineComment;
 import com.cleancheck.analysis.JavaAst;
@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -56,51 +57,44 @@ final class IgnoreDirectives {
 
         // --- 1. Line comments ------------------------------------------------
         if (source.contains("cleancheck:ignore")) {
-            JavaAst.parse(source).ifPresent(unit -> {
-                for (LineComment comment : unit.getAllComments().stream()
+            Optional<com.github.javaparser.ast.CompilationUnit> parsed = JavaAst.parse(source);
+            if (parsed.isPresent()) {
+                for (LineComment comment : parsed.get().getAllComments().stream()
                         .filter(c -> c instanceof LineComment)
                         .map(c -> (LineComment) c)
                         .toList()) {
-                    Matcher m = DIRECTIVE.matcher(comment.getContent());
-                    if (!m.find()) {
-                        continue;
-                    }
-                    Set<String> rules = parseRuleList(m.group(2));
-                    if (m.group(1) != null) {
-                        result.wholeFile = true;
-                        result.wholeFileRules = rules;
-                    } else {
-                        int line = comment.getBegin().map(p -> p.line).orElse(1);
-                        result.byLine.put(line, rules);
+                    recordCommentDirective(result, comment.getContent(),
+                            comment.getBegin().map(p -> p.line).orElse(1));
+                }
+            } else {
+                // Fallback when the file has syntax errors so "// cleancheck:ignore-file" can still suppress Parse Error.
+                String[] lines = source.split("\\R", -1);
+                for (int i = 0; i < lines.length; i++) {
+                    int slash = lines[i].indexOf("//");
+                    if (slash >= 0) {
+                        recordCommentDirective(result, lines[i].substring(slash + 2), i + 1);
                     }
                 }
-            });
+            }
         }
 
         // --- 2. @SuppressWarnings("cleancheck:…") annotations ----------------
         if (source.contains("SuppressWarnings") && source.contains("cleancheck:")) {
             JavaAst.parse(source).ifPresent(unit -> {
-                // methods
-                for (MethodDeclaration method : unit.findAll(MethodDeclaration.class)) {
-                    Set<String> suppressed = extractCleanCheckSuppressed(method.getAnnotations());
-                    if (!suppressed.isEmpty()) {
-                        method.getBegin().ifPresent(begin ->
-                                method.getEnd().ifPresent(end -> {
-                                    result.annotatedRanges.add(new int[]{begin.line, end.line});
-                                    result.annotatedRules.add(suppressed);
-                                }));
-                    }
+                for (TypeDeclaration<?> type : unit.findAll(TypeDeclaration.class)) {
+                    addAnnotatedRange(result, type.getAnnotations(), type);
                 }
-                // fields
+                for (MethodDeclaration method : unit.findAll(MethodDeclaration.class)) {
+                    addAnnotatedRange(result, method.getAnnotations(), method);
+                }
+                for (ConstructorDeclaration ctor : unit.findAll(ConstructorDeclaration.class)) {
+                    addAnnotatedRange(result, ctor.getAnnotations(), ctor);
+                }
+                for (CompactConstructorDeclaration compact : unit.findAll(CompactConstructorDeclaration.class)) {
+                    addAnnotatedRange(result, compact.getAnnotations(), compact);
+                }
                 for (FieldDeclaration field : unit.findAll(FieldDeclaration.class)) {
-                    Set<String> suppressed = extractCleanCheckSuppressed(field.getAnnotations());
-                    if (!suppressed.isEmpty()) {
-                        field.getBegin().ifPresent(begin ->
-                                field.getEnd().ifPresent(end -> {
-                                    result.annotatedRanges.add(new int[]{begin.line, end.line});
-                                    result.annotatedRules.add(suppressed);
-                                }));
-                    }
+                    addAnnotatedRange(result, field.getAnnotations(), field);
                 }
             });
         }
@@ -108,8 +102,44 @@ final class IgnoreDirectives {
         return result;
     }
 
+    private static void recordCommentDirective(IgnoreDirectives result, String content, int line) {
+        Matcher m = DIRECTIVE.matcher(content);
+        if (!m.find()) {
+            return;
+        }
+        Set<String> rules = parseRuleList(m.group(2));
+        if (m.group(1) != null) {
+            if (!result.wholeFile) {
+                result.wholeFile = true;
+                result.wholeFileRules = new HashSet<>(rules);
+            } else if (result.wholeFileRules.isEmpty() || rules.isEmpty()) {
+                result.wholeFileRules = Set.of(); // Empty set means all rules.
+            } else {
+                Set<String> merged = new HashSet<>(result.wholeFileRules);
+                merged.addAll(rules);
+                result.wholeFileRules = merged;
+            }
+        } else {
+            result.byLine.put(line, rules);
+        }
+    }
+
+    private static void addAnnotatedRange(
+            IgnoreDirectives result,
+            com.github.javaparser.ast.NodeList<AnnotationExpr> annotations,
+            com.github.javaparser.ast.Node node) {
+        Set<String> suppressed = extractCleanCheckSuppressed(annotations);
+        if (!suppressed.isEmpty()) {
+            node.getBegin().ifPresent(begin ->
+                    node.getEnd().ifPresent(end -> {
+                        result.annotatedRanges.add(new int[]{begin.line, end.line});
+                        result.annotatedRules.add(suppressed);
+                    }));
+        }
+    }
+
     boolean suppresses(int line, String ruleName) {
-        String rule = ruleName.toLowerCase(Locale.ROOT);
+        String rule = ruleName == null ? "" : ruleName.toLowerCase(Locale.ROOT);
 
         // whole-file directive
         if (wholeFile && (wholeFileRules.isEmpty() || wholeFileRules.contains(rule))) {
@@ -129,7 +159,7 @@ final class IgnoreDirectives {
             int[] range = annotatedRanges.get(i);
             if (line >= range[0] && line <= range[1]) {
                 Set<String> rules = annotatedRules.get(i);
-                if (rules.isEmpty() || rules.contains(rule)) {
+                if (rules.isEmpty() || rules.contains("*") || rules.contains(rule)) {
                     return true;
                 }
             }
@@ -144,7 +174,8 @@ final class IgnoreDirectives {
             com.github.javaparser.ast.NodeList<AnnotationExpr> annotations) {
         Set<String> result = new HashSet<>();
         for (AnnotationExpr annotation : annotations) {
-            if (!annotation.getNameAsString().equals("SuppressWarnings")) {
+            String annName = annotation.getNameAsString();
+            if (!annName.equals("SuppressWarnings") && !annName.endsWith(".SuppressWarnings")) {
                 continue;
             }
             // @SuppressWarnings("cleancheck:RuleName")

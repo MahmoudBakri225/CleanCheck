@@ -4,8 +4,10 @@ import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.BinaryExpr;
 import com.github.javaparser.ast.expr.Expression;
+import com.github.javaparser.ast.expr.FieldAccessExpr;
 import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.StringLiteralExpr;
+import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
 import com.cleancheck.analysis.Warning;
@@ -31,10 +33,17 @@ public class StringComparisonRule implements Rule {
             // name -> true when every declaration of that name in the file is a String
             Map<String, Boolean> stringNames = new HashMap<>();
             for (VariableDeclarator v : cu.findAll(VariableDeclarator.class)) {
-                stringNames.merge(v.getNameAsString(), v.getType().asString().equals("String"), Boolean::logicalAnd);
+                String type = v.getType().asString();
+                boolean isStr = type.equals("String") || type.equals("java.lang.String")
+                        || (type.equals("var") && v.getInitializer().isPresent()
+                                && (v.getInitializer().get() instanceof StringLiteralExpr
+                                        || v.getInitializer().get() instanceof TextBlockLiteralExpr));
+                stringNames.merge(v.getNameAsString(), isStr, Boolean::logicalAnd);
             }
             for (Parameter p : cu.findAll(Parameter.class)) {
-                stringNames.merge(p.getNameAsString(), p.getType().asString().equals("String"), Boolean::logicalAnd);
+                String type = p.getType().asString();
+                stringNames.merge(p.getNameAsString(),
+                        type.equals("String") || type.equals("java.lang.String"), Boolean::logicalAnd);
             }
 
             for (BinaryExpr expr : cu.findAll(BinaryExpr.class)) {
@@ -63,8 +72,11 @@ public class StringComparisonRule implements Rule {
     }
 
     private static boolean isString(Expression expr, Map<String, Boolean> stringNames) {
-        if (expr instanceof StringLiteralExpr) {
+        if (expr instanceof StringLiteralExpr || expr instanceof TextBlockLiteralExpr) {
             return true;
+        }
+        if (expr instanceof FieldAccessExpr field) {
+            return stringNames.getOrDefault(field.getNameAsString(), false);
         }
         return expr instanceof NameExpr name && stringNames.getOrDefault(name.getNameAsString(), false);
     }

@@ -1,0 +1,28 @@
+name: CleanCheck CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Run full test suite (unit, API, and TestFX UI automation)
+        run: xvfb-run -a ./mvnw -B test
+
+      - name: Run CleanCheck self-scan quality gate
+        run: ./mvnw -B compile exec:java -Dexec.mainClass=com.cleancheck.application.CiRunner "-Dexec.args=src/main/java --min-score 80"

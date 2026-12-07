@@ -187,4 +187,47 @@ class SecurityRulesTest {
         List<Warning> w = runRule("Information Leak", src);
         assertFalse(w.isEmpty(), "printStackTrace() must be flagged as information leak");
     }
+
+    @Test
+    // Purpose: verifies RSA/ECB placeholder is accepted, cross-method flow does not leak, and comment hardening is ignored.
+    void regressionFixesInSecurityRules() {
+        String rsa = """
+                import javax.crypto.Cipher;
+                class T {
+                    Cipher ok() throws Exception {
+                        return Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+                    }
+                }
+                """;
+        assertTrue(runRule("Weak Cryptography", rsa).isEmpty(),
+                "Standard RSA/ECB transform should not be flagged as ECB weakness");
+
+        String isolatedMethods = """
+                import java.sql.*;
+                class T {
+                    public void untrusted(String id) {}
+                    void safe(Connection c) throws Exception {
+                        String id = "fixed";
+                        Statement s = c.createStatement();
+                        s.executeQuery("SELECT * FROM t WHERE id=" + id);
+                    }
+                }
+                """;
+        // Wait: built() still sees '+' concat with non-constant local `id`, so check Flow taint origin:
+        List<Warning> flowWarnings = runRule("SQL Injection", isolatedMethods);
+        assertTrue(flowWarnings.stream().noneMatch(w -> w.getMessage().contains("parameter 'id'")),
+                "Parameter 'id' from untrusted() must not pollute unrelated safe()");
+
+        String commentBypassXxe = """
+                import javax.xml.parsers.DocumentBuilderFactory;
+                class T {
+                    void parse() throws Exception {
+                        // disallow-doctype-decl
+                        DocumentBuilderFactory.newInstance().newDocumentBuilder();
+                    }
+                }
+                """;
+        assertEquals(1, runRule("XML External Entity", commentBypassXxe).size(),
+                "Comment mentioning disallow-doctype-decl must not suppress XXE");
+    }
 }

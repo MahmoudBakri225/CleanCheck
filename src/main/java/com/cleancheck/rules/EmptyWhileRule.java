@@ -2,6 +2,7 @@ package com.cleancheck.rules;
 
 import com.github.javaparser.ast.expr.BooleanLiteralExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.EmptyStmt;
 import com.github.javaparser.ast.stmt.WhileStmt;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
@@ -31,9 +32,9 @@ public class EmptyWhileRule implements Rule {
                 boolean whileTrue = loop.getCondition() instanceof BooleanLiteralExpr literal
                         && literal.getValue();
                 // while(true) with empty body → InfiniteLoopRule only (by design)
-                if (!whileTrue
-                        && loop.getBody() instanceof BlockStmt block
-                        && block.getStatements().isEmpty()) {
+                boolean empty = (loop.getBody() instanceof BlockStmt block && block.getStatements().isEmpty())
+                        || loop.getBody() instanceof EmptyStmt;
+                if (!whileTrue && empty) {
                     warnings.add(new Warning(
                             fileName,
                             JavaAst.line(loop),

@@ -78,14 +78,16 @@
                 "exec": [
                   "// PURPOSE: Authenticate with the local CleanCheck server account.",
                   "pm.test('Login returns 200', function () { pm.response.to.have.status(200); });",
-                  "const data = pm.response.json();",
-                  "pm.test('Login returns a Bearer token with 15 minute expiry', function () {",
-                  "  pm.expect(data.tokenType).to.eql('Bearer');",
-                  "  pm.expect(data.accessToken).to.be.a('string').and.not.empty;",
-                  "  pm.expect(data.expiresIn).to.eql(900);",
-                  "});",
-                  "// Save the token for collection-level Bearer auth on later requests.",
-                  "pm.environment.set('accessToken', data.accessToken);"
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.test('Login returns a Bearer token with 15 minute expiry', function () {",
+                  "    pm.expect(data.tokenType).to.eql('Bearer');",
+                  "    pm.expect(data.accessToken).to.be.a('string').and.not.empty;",
+                  "    pm.expect(data.expiresIn).to.eql(900);",
+                  "  });",
+                  "  // Save the token for collection-level Bearer auth on later requests.",
+                  "  pm.environment.set('accessToken', data.accessToken);",
+                  "}"
                 ]
               }
             }
@@ -130,9 +132,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "// PURPOSE: Confirm the saved Bearer token identifies the signed-in user.",
-                  "const data = pm.response.json();",
                   "pm.test('Current user returns 200', function () { pm.response.to.have.status(200); });",
-                  "pm.test('Authenticated identity matches environment', function () { pm.expect(data.username).to.eql(pm.environment.get('apiUsername')); });"
+                  "pm.test('Authenticated identity matches environment', function () {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.username).to.eql(pm.environment.get('apiUsername'));",
+                  "});"
                 ]
               }
             }
@@ -165,7 +169,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "// PURPOSE: Confirm protected routes reject requests with no Authorization header.",
-                  "pm.test('M', function () { pm.response.to.have.status(401); });"
+                  "pm.test('Missing Authorization header returns 401', function () { pm.response.to.have.status(401); });"
                 ]
               }
             }
@@ -201,7 +205,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "// PURPOSE: Confirm incorrect credentials never issue an access token.",
-                  "pm.test('W', function () { pm.response.to.have.status(401); });"
+                  "pm.test('Wrong credentials return 401', function () { pm.response.to.have.status(401); });"
                 ]
               }
             }
@@ -246,7 +250,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "// PURPOSE: Confirm a token not issued by this server is rejected.",
-                  "pm.test('I', function () { pm.response.to.have.status(401); });"
+                  "pm.test('Invalid Bearer token returns 401', function () { pm.response.to.have.status(401); });"
                 ]
               }
             }
@@ -623,73 +627,6 @@
           "response": []
         },
         {
-          "name": "Get Project Baseline",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// ============================================",
-                  "// 1. Status Code",
-                  "// ============================================",
-                  "pm.test('Baseline lookup returns 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "",
-                  "// ============================================",
-                  "// 2. Project Identification",
-                  "// ============================================",
-                  "var data = pm.response.json();",
-                  "pm.test('Baseline response identifies project', function () {",
-                  "    pm.expect(data.projectId).to.eql(Number(pm.environment.get('projectId')));",
-                  "    pm.expect(data).to.have.property('baseline');",
-                  "});",
-                  "",
-                  "// ============================================",
-                  "// 3. Store baselineScanId if exists",
-                  "// ============================================",
-                  "if (data.baseline && data.baseline.scanId) {",
-                  "    pm.environment.set('baselineScanId', data.baseline.scanId);",
-                  "} else {",
-                  "    pm.environment.unset('baselineScanId');",
-                  "}",
-                  "",
-                  "// ============================================",
-                  "// 4. Baseline Structure (if present)",
-                  "// ============================================",
-                  "pm.test('Baseline is null or contains scan metadata', function () {",
-                  "    if (data.baseline !== null) {",
-                  "        pm.expect(data.baseline.scanId).to.be.a('number');",
-                  "        pm.expect(data.baseline.score).to.be.a('number');",
-                  "        pm.expect(data.baseline.totalIssues).to.be.a('number');",
-                  "    }",
-                  "});"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "projects",
-                "{{projectId}}",
-                "baseline"
-              ]
-            },
-            "description": "يعرض خط الأساس المحدد للمشروع ويحفظ رقم الفحص في baselineScanId."
-          },
-          "response": []
-        },
-        {
           "name": "Create Current Scan for Comparison",
           "event": [
             {
@@ -1060,7 +997,7 @@
                 "exec": [
                   "// PURPOSE: Remove only the project's baseline association.",
                   "// SAFETY: the historical Scan and its saved findings are retained.",
-                  "pm.test('D', function () { pm.response.to.have.status(204); });",
+                  "pm.test('DELETE baseline returns 204', function () { pm.response.to.have.status(204); });",
                   "if (pm.response.code === 204) pm.environment.unset('baselineScanId');"
                 ]
               }
@@ -1083,6 +1020,45 @@
               ]
             },
             "description": "يمسح ارتباط خط الأساس مع الاحتفاظ بسجل الفحوصات."
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Baseline Cleared",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// PURPOSE: Confirm GET /baseline returns baseline: null after DELETE.",
+                  "pm.test('Cleared baseline lookup returns 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Baseline is null after delete', function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.projectId).to.eql(Number(pm.environment.get('projectId')));",
+                  "    pm.expect(data.baseline).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/projects/{{projectId}}/baseline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "projects",
+                "{{projectId}}",
+                "baseline"
+              ]
+            },
+            "description": "يتأكد أن خط الأساس أصبح null بعد الحذف مع بقاء الفحوصات."
           },
           "response": []
         }
@@ -1803,6 +1779,43 @@
             "description": "يتأكد إن السيرفر يرجع 404 عند طلب مسار غير موجود."
           },
           "response": []
+        },
+        {
+          "name": "Unknown Route with POST returns 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// PURPOSE: Confirm non-GET requests to unknown routes return 404, not 405.",
+                  "pm.test('Unknown POST route returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Response says Not found', function () {",
+                  "    pm.expect(pm.response.json().error).to.include('Not found.');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/not-a-real-route",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "not-a-real-route"
+              ]
+            },
+            "description": "يتأكد إن السيرفر يرجع 404 JSON عند إرسال POST لمسار API غير موجود."
+          },
+          "response": []
         }
       ]
     },
@@ -1819,9 +1832,12 @@
                 "type": "text/javascript",
                 "exec": [
                   "// PURPOSE: Revoke the current Bearer token so it cannot be reused.",
-                  "pm.test('L', function () { pm.response.to.have.status(204); });",
-                  "// Clear the locally stored token after successful logout.",
-                  "pm.environment.unset('accessToken');"
+                  "pm.test('Logout returns 204', function () { pm.response.to.have.status(204); });",
+                  "// Preserve temporarily for the immediate revocation check, then clear accessToken.",
+                  "if (pm.response.code === 204) {",
+                  "  pm.environment.set('revokedAccessToken', pm.environment.get('accessToken'));",
+                  "  pm.environment.unset('accessToken');",
+                  "}"
                 ]
               }
             }
@@ -1842,6 +1858,50 @@
               ]
             },
             "description": "يلغي accessToken الحالي وينهي جلسة المصادقة."
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Revoked Token is Rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// PURPOSE: Confirm the token revoked by Logout can no longer access protected routes.",
+                  "pm.test('Revoked token returns 401', function () { pm.response.to.have.status(401); });",
+                  "pm.environment.unset('revokedAccessToken');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{revokedAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "يتأكد من رفض التوكن الملغى بعد تسجيل الخروج برمز 401."
           },
           "response": []
         }

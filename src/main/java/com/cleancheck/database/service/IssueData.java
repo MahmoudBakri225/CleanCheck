@@ -12,4 +12,10 @@ public record IssueData(
         String message,
         String suggestion,
         String fingerprint) {
+
+    public IssueData {
+        if (fingerprint == null || fingerprint.isBlank()) {
+            fingerprint = IssueMatcher.createFingerprint(fileName, ruleName, message);
+        }
+    }
 }

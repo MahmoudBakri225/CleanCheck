@@ -51,6 +51,7 @@ public final class PdfReportExporter {
     }
 
     public static Path write(AnalysisResult result, Path output) throws IOException {
+        ReportOutputGuard.rejectSourceOverwrite(result, output);
         Path parent = output.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
@@ -74,9 +75,11 @@ public final class PdfReportExporter {
         int warning = quality.countWarnings(result.warnings());
         int info = quality.countInfo(result.warnings());
         String grade = quality.getRating(score);
-        String project = result.projectRoot().getFileName() == null
-                ? result.projectRoot().toString()
-                : result.projectRoot().getFileName().toString();
+        String project = result.projectRoot() == null
+                ? "CleanCheck"
+                : (result.projectRoot().getFileName() == null
+                        ? result.projectRoot().toString()
+                        : result.projectRoot().getFileName().toString());
 
         document.add(new Paragraph("CleanCheck", TITLE));
         document.add(new Paragraph("Java Static Code Analysis Report", SUBTITLE));

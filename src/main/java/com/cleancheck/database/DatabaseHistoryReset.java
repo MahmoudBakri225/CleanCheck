@@ -2,6 +2,7 @@ package com.cleancheck.database;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 
 /** Explicit maintenance command for deleting a single project's scan history. */
 public final class DatabaseHistoryReset {
@@ -41,17 +42,17 @@ public final class DatabaseHistoryReset {
                 connection.commit();
                 System.out.printf("Project %d history deleted: %d baseline(s), %d scan(s), %d issue(s).%n",
                         projectId, baselines, scans, issues);
-            } catch (Exception failure) {
+            } catch (SQLException failure) {
                 connection.rollback();
                 throw failure;
             }
-        } catch (Exception failure) {
+        } catch (SQLException failure) {
             System.err.println("Could not reset project " + projectId + " history: " + failure.getMessage());
             System.exit(1);
         }
     }
 
-    private static int execute(Connection connection, String sql, int projectId) throws Exception {
+    private static int execute(Connection connection, String sql, int projectId) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setInt(1, projectId);
             return statement.executeUpdate();

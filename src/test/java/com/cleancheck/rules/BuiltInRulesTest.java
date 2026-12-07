@@ -243,4 +243,77 @@ class BuiltInRulesTest {
         assertFalse(new InfiniteLoopRule().analyze("T.java", src).isEmpty(),
                 "while(true) with break should still be reported at INFO level");
     }
+
+    @Test
+    // Purpose: verifies labeled outer breaks, throw exits, single-char constants, text-block escaping,
+    // Java 9+ try-with-resources, and chained System.out calls.
+    void regressionFixesInRulesAndDirectives() {
+        String loopSrc = """
+                class T {
+                    void m() {
+                        outer: for (int i = 0; i < 3; i++) {
+                            inner: while (true) {
+                                break outer;
+                            }
+                        }
+                    }
+                    void t(boolean b) {
+                        while (true) {
+                            if (b) throw new IllegalStateException();
+                        }
+                    }
+                }
+                """;
+        List<Warning> loopWarnings = new InfiniteLoopRule().analyze("T.java", loopSrc);
+        assertTrue(loopWarnings.stream().noneMatch(w -> w.getSeverity() == com.cleancheck.analysis.Severity.CRITICAL),
+                "Loops with outer labeled break or throw exit must not be CRITICAL");
+
+        String sysOut = "class T { void m() { System.out.printf(\"x\").flush(); } }";
+        assertEquals(1, new SystemOutRule().analyze("T.java", sysOut).size(),
+                "Chained System.out call should be reported once");
+
+        String constSrc = "class T { static final int N = 10; }";
+        assertTrue(new NameConventionRule().analyze("T.java", constSrc).isEmpty(),
+                "Single-letter constant N should be accepted");
+
+        String resSrc = """
+                import java.io.*;
+                class T {
+                    void ok() throws Exception {
+                        FileInputStream r = new FileInputStream("a");
+                        try (r) { r.read(); }
+                    }
+                    void wrapped() {
+                        new BufferedReader(new InputStreamReader(System.in));
+                    }
+                    String leak() throws Exception {
+                        BufferedReader br = new BufferedReader(new FileReader("a"));
+                        return br.readLine();
+                    }
+                }
+                """;
+        List<Warning> resWarnings = new UnclosedResourceRule().analyze("T.java", resSrc);
+        assertEquals(1, resWarnings.size(), "Only the unclosed BufferedReader whose readLine() is returned should warn");
+
+        String textBlock = """
+                class T {
+                    String s = \"\"\"
+                        hello \\\"\"\"
+                        \"\"\";
+                    int x = 42;
+                }
+                """;
+        assertFalse(new MagicNumberRule().analyze("T.java", textBlock).isEmpty(),
+                "Code after text block ending with escaped quote must still be analyzed");
+
+        String suppressed = """
+                package com.example;
+                class T {
+                    @SuppressWarnings("cleancheck:")
+                    void m() { System.out.println(1); }
+                }
+                """;
+        assertTrue(new RuleEngine().analyze("T.java", suppressed).isEmpty(),
+                "@SuppressWarnings(\"cleancheck:\") should suppress all CleanCheck rules in scope");
+    }
 }

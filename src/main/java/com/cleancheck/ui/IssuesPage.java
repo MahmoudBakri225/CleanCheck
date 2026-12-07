@@ -4,12 +4,8 @@ import static com.cleancheck.ui.GuiTheme.*;
 import static com.cleancheck.ui.UiKit.*;
 
 import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Node;
-import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 /** Figma-style Issues layout with filter bar + content. */

@@ -11,6 +11,7 @@ import com.github.javaparser.ast.stmt.ForEachStmt;
 import com.github.javaparser.ast.stmt.LabeledStmt;
 import com.github.javaparser.ast.stmt.ReturnStmt;
 import com.github.javaparser.ast.stmt.SwitchStmt;
+import com.github.javaparser.ast.stmt.ThrowStmt;
 import com.github.javaparser.ast.stmt.WhileStmt;
 import com.cleancheck.analysis.JavaAst;
 import com.cleancheck.analysis.Severity;
@@ -62,7 +63,12 @@ public class InfiniteLoopRule implements Rule {
             }
         }
         for (ReturnStmt statement : loop.findAll(ReturnStmt.class)) {
-            if (returnExitsMethod(statement, loop)) {
+            if (exitsMethodOrLoop(statement, loop)) {
+                return true;
+            }
+        }
+        for (ThrowStmt statement : loop.findAll(ThrowStmt.class)) {
+            if (exitsMethodOrLoop(statement, loop)) {
                 return true;
             }
         }
@@ -72,9 +78,14 @@ public class InfiniteLoopRule implements Rule {
     private boolean breakExitsLoop(BreakStmt statement, Node loop) {
         if (statement.getLabel().isPresent()) {
             String label = statement.getLabel().get().asString();
-            return loop.findAncestor(LabeledStmt.class)
-                    .filter(ancestor -> ancestor.getLabel().asString().equals(label))
-                    .isPresent();
+            Node ancestor = loop.getParentNode().orElse(null);
+            while (ancestor != null) {
+                if (ancestor instanceof LabeledStmt labeled && labeled.getLabel().asString().equals(label)) {
+                    return true;
+                }
+                ancestor = ancestor.getParentNode().orElse(null);
+            }
+            return false;
         }
 
         Node parent = statement.getParentNode().orElse(null);
@@ -89,7 +100,7 @@ public class InfiniteLoopRule implements Rule {
         return parent == loop;
     }
 
-    private boolean returnExitsMethod(ReturnStmt statement, Node loop) {
+    private boolean exitsMethodOrLoop(Node statement, Node loop) {
         Node parent = statement.getParentNode().orElse(null);
         while (parent != null && parent != loop) {
             if (parent instanceof LambdaExpr || parent instanceof CallableDeclaration<?>) {

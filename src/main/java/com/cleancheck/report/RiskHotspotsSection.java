@@ -1,7 +1,6 @@
 package com.cleancheck.report;
 
 import com.cleancheck.analysis.Warning;
-import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;

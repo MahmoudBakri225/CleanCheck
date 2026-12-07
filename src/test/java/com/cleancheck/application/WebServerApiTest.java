@@ -315,6 +315,130 @@ class WebServerApiTest {
         assertTrue(response.body().contains("name=\"project\""));
     }
 
+    @Test
+    // Purpose: ensures unknown routes return 404 even when the HTTP method is POST, and API 405s use JSON.
+    void unknownPostRouteReturnsNotFoundAndApiMethodRejectionsUseJson() throws Exception {
+        HttpRequest postUnknown = HttpRequest.newBuilder(baseUri.resolve("/no-such-route"))
+                .timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> unknownWeb = client.send(postUnknown, HttpResponse.BodyHandlers.ofString());
+        assertEquals(404, unknownWeb.statusCode());
+
+        HttpRequest postUnknownApi = HttpRequest.newBuilder(baseUri.resolve("/api/v1/no-such-route"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Authorization", "Bearer " + accessToken)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> unknownApi = client.send(postUnknownApi, HttpResponse.BodyHandlers.ofString());
+        assertEquals(404, unknownApi.statusCode());
+        assertTrue(unknownApi.headers().firstValue("Content-Type").orElse("").startsWith("application/json"));
+
+        HttpResponse<String> wrongMethodScans = get("/api/v1/scans");
+        assertEquals(405, wrongMethodScans.statusCode());
+        assertEquals("POST", wrongMethodScans.headers().firstValue("Allow").orElse(null));
+        assertTrue(wrongMethodScans.headers().firstValue("Content-Type").orElse("").startsWith("application/json"));
+    }
+
+    @Test
+    // Purpose: verifies logout revokes the bearer token and 204 responses carry security headers.
+    void logoutRevokesTokenAndNoContentIncludesSecurityHeaders() throws Exception {
+        HttpRequest logout = HttpRequest.newBuilder(baseUri.resolve("/api/v1/auth/logout"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Authorization", "Bearer " + accessToken)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> logoutResponse = client.send(logout, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(204, logoutResponse.statusCode());
+        assertEquals("nosniff", logoutResponse.headers().firstValue("X-Content-Type-Options").orElse(null));
+        assertEquals("DENY", logoutResponse.headers().firstValue("X-Frame-Options").orElse(null));
+        assertEquals("no-referrer", logoutResponse.headers().firstValue("Referrer-Policy").orElse(null));
+        assertEquals("no-store", logoutResponse.headers().firstValue("Cache-Control").orElse(null));
+
+        HttpResponse<String> afterLogout = get("/api/v1/auth/me");
+        assertEquals(401, afterLogout.statusCode());
+    }
+
+    @Test
+    // Purpose: ensures login field parsing cannot be tricked by embedded key names in another JSON string.
+    void loginIgnoresEmbeddedFieldNamesInsideOtherStrings() throws Exception {
+        HttpRequest trickyLogin = HttpRequest.newBuilder(baseUri.resolve("/api/v1/auth/login"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"password\":\"\\\"username\\\":\\\"fake\\\"\",\"username\":\"cleancheck-test-user\"}"))
+                .build();
+        HttpResponse<String> response = client.send(trickyLogin, HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, response.statusCode());
+
+        HttpRequest validWithKeyTextInPassword = HttpRequest.newBuilder(baseUri.resolve("/api/v1/auth/login"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"note\":\"\\\"username\\\":\\\"other\\\"\",\"username\":\"cleancheck-test-user\",\"password\":\"test-password-12345\"}"))
+                .build();
+        HttpResponse<String> validResponse = client.send(validWithKeyTextInPassword, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, validResponse.statusCode());
+    }
+
+    @Test
+    // Purpose: ensures 503 explains the 12-character password minimum when API password is too short.
+    void shortApiPasswordReturns503WithClearRequirement() throws Exception {
+        runningServer.close();
+        System.setProperty("cleancheck.api.password", "short");
+        runningServer = WebServer.start(project, 0);
+        baseUri = URI.create("http://127.0.0.1:" + runningServer.server().getAddress().getPort());
+
+        HttpRequest loginAttempt = HttpRequest.newBuilder(baseUri.resolve("/api/v1/auth/login"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"cleancheck-test-user\",\"password\":\"short\"}"))
+                .build();
+        HttpResponse<String> response = client.send(loginAttempt, HttpResponse.BodyHandlers.ofString());
+        assertEquals(503, response.statusCode());
+        assertTrue(response.body().contains("12 characters"));
+    }
+
+    @Test
+    // Purpose: verifies the upgraded Web UI renders the interactive API workspace and escapes unsafe query input.
+    void homePageIncludesInteractiveApiWorkspaceAndEscapesProjectParam() throws Exception {
+        HttpResponse<String> ok = get("/");
+        assertEquals(200, ok.statusCode());
+        assertTrue(ok.body().contains("API Authentication"));
+        assertTrue(ok.body().contains("Live Code Analysis"));
+        assertTrue(ok.body().contains("REST API Endpoints"));
+
+        String encoded = URLEncoder.encode("<script>alert(1)</script>", StandardCharsets.UTF_8);
+        HttpResponse<String> invalid = get("/?project=" + encoded);
+        assertEquals(400, invalid.statusCode());
+        assertFalse(invalid.body().contains("<script>alert(1)</script>"));
+        assertTrue(invalid.body().contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    }
+
+    @Test
+    // Purpose: verifies the public OpenAPI 3.0.3 schema route and rejects non-GET methods on it.
+    void openApiSpecIsPubliclyReadableAndMethodRestricted() throws Exception {
+        HttpRequest getSpec = HttpRequest.newBuilder(baseUri.resolve("/api/v1/openapi.json"))
+                .timeout(Duration.ofSeconds(5))
+                .GET()
+                .build();
+        HttpResponse<String> response = client.send(getSpec, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("application/json"));
+        assertTrue(response.body().contains("\"openapi\": \"3.0.3\""));
+        assertTrue(response.body().contains("/api/v1/scans/compare/{previousScanId}/{currentScanId}"));
+
+        HttpRequest postSpec = HttpRequest.newBuilder(baseUri.resolve("/api/v1/openapi.json"))
+                .timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> wrongMethod = client.send(postSpec, HttpResponse.BodyHandlers.ofString());
+        assertEquals(405, wrongMethod.statusCode());
+        assertEquals("GET", wrongMethod.headers().firstValue("Allow").orElse(null));
+    }
+
     private static int jsonInt(String body, String key) {
         Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*(\\d+)").matcher(body);
         assertTrue(matcher.find(), "Expected numeric JSON field: " + key);

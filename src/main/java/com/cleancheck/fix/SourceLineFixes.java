@@ -81,7 +81,8 @@ final class SourceLineFixes {
         }
         String fileName = javaFile.getFileName().toString();
         String className = fileName.endsWith(".java") ? fileName.substring(0, fileName.length() - 5) : fileName;
-        if (!SourceVersion.isIdentifier(className)) {
+        if (!SourceVersion.isIdentifier(className)
+                || !Pattern.compile("\\b(class|interface|enum|record)\\s+" + className + "\\b").matcher(source).find()) {
             return source;
         }
         lines[index] = matcher.group(1) + "java.util.logging.Logger.getLogger(" + className
@@ -621,13 +622,16 @@ final class SourceLineFixes {
         String digits = number.replaceAll("[lLfFdD]$", "");
         boolean decimal = digits.contains(".");
         String type = number.matches(".*[lL]") ? "long"
-                : number.matches(".*[fF]") ? "float" : decimal ? "double" : "int";
+                : number.matches(".*[fF]") ? "float" : decimal ? "double"
+                : line.matches("^\\s*(?:final\\s+)?byte\\b.*") ? "byte"
+                : line.matches("^\\s*(?:final\\s+)?short\\b.*") ? "short" : "int";
         String constName = constantNameFor(source, line, start, digits);
         lines[index] = line.substring(0, start) + constName + line.substring(end);
         String newline = source.contains("\r\n") ? "\r\n" : "\n";
         String joined = join(source, lines);
 
-        boolean alreadyDeclared = Pattern.compile("\\b" + constName + "\\s*=").matcher(source).find();
+        boolean alreadyDeclared = Pattern.compile("\\bstatic\\s+final\\s+\\S+\\s+" + Pattern.quote(constName) + "\\s*=")
+                .matcher(JavaSourceMask.maskNonCode(source)).find();
         if (alreadyDeclared) {
             return joined;
         }
