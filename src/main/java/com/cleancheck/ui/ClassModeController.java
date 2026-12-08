@@ -270,7 +270,8 @@ final class ClassModeController {
             return;
         }
         try {
-            Path output = classFolderPath.resolve("reports/CleanCheck_Class_Report.html");
+           Path output = classFolderPath.resolve("reports/CleanCheck_Class_Report.html");
+            //Path output = classFolderPath.resolve("reports/CleanCheck_Class_Report_demo.html");
             ClassHtmlReportExporter.export(output, reports, ClassMode.commonRules(reports));
             status.accept("Class HTML report exported: " + output, SUCCESS);
         } catch (java.io.IOException | RuntimeException ex) {
