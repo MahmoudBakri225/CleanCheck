@@ -31,6 +31,8 @@ class QualityScoreBoundaryTest {
     @Test
     // Purpose: checks the score immediately below Good maps to Fair.
     void ratingAt74IsFair() { assertEquals("Fair", score.getRating(74)); }
+    
+   
 
     @Test
     // Purpose: checks the lower boundary of the Fair rating.
